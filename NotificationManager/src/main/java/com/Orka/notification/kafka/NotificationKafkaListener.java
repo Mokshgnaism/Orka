@@ -193,13 +193,19 @@ public class NotificationKafkaListener {
         }
     }
 
+    @Transactional(readOnly = true)
     @KafkaListener(
             topics = KafkaTopics.WORKFLOW_FINISHED,
             groupId = KafkaTopics.WORKFLOW_FINISHED + "-notification-manager-group"
     )
     public void listenWorkflowFinished(byte[] event) {
         try {
-            personalNotifications.runFinished(UUID.fromString(WorkflowRunFinishedEvent.parseFrom(event).getWorkflowRunId()));
+            UUID workflowRunId = UUID.fromString(WorkflowRunFinishedEvent.parseFrom(event).getWorkflowRunId());
+            personalNotifications.runFinished(workflowRunId);
+            WorkflowRun workflowRun = workflowRunRepository.findById(workflowRunId).orElse(null);
+            // So that open pages show it at once.
+            dispatchService.dispatchSystemNotification("kafka.workflow-finished", NotificationScope.WORKFLOW_RUN, workflowRunId,
+                    "Workflow run ended", "The workflow run has ended", NotificationSeverity.INFO, workflowRunPayload(workflowRunId, workflowRun));
         } catch (InvalidProtocolBufferException | IllegalArgumentException exception) {
             log.warn("Unable to parse workflow finished event", exception);
         }

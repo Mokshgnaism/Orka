@@ -25,6 +25,7 @@ public class WorkflowDefinition {
 
     private String name;
 
+    @Column(columnDefinition = "text")
     private String description;
 
     private Integer version;

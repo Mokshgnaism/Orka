@@ -54,7 +54,7 @@ public class TaskDefinitionAssembler {
                 .id(taskDefinitionId)
                 .workflowDefinitionId(workflowDefinitionId)
                 .name(taskDefinitionDTO.getName())
-                .description((taskDefinitionDTO.getName()))
+                .description(taskDescription)
                 .authorizations(createdAuths)
                 .states(createdStates)
                 .build();

@@ -13,7 +13,14 @@ import java.util.ArrayList;
 import java.util.List;
 @Service
 public class StateRunEngine {
+    /**
+     * Fills in what the workflow gives to a state. Once the state is entered only what is still missing is added:
+     * by then a person may have changed a value, or a script be working with it.
+     */
     public void updateInput(StateRun stateRun){
+        if(stateRun.getAnsweredAt() != null || stateRun.getExitedAt() != null)
+            return;
+        boolean entered = stateRun.getEnteredAt() != null;
         InputDefinition inputDefinition = stateRun.getStateDefinition().getInputDefinition();
         if(inputDefinition == null || inputDefinition.getBindings() == null)
             return;
@@ -23,7 +30,7 @@ public class StateRunEngine {
         for (InputBinding inputBinding : inputDefinition.getBindings()) {
             JsonNode value = inputBinding.getSource().getValue(evaluationContext);
             // The source is not available yet; do not overwrite existing input with null.
-            if(value == null)
+            if(value == null || entered && JsonUtility.getValue(input,inputBinding.getDestinationJsonPath()) != null)
                 continue;
             input = JsonUtility.setValue(input,inputBinding.getDestinationJsonPath(),value);
         }

@@ -24,10 +24,10 @@ public class StateRun {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private TaskRun taskRun;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade =  CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateDefinition stateDefinition;
 
     private StateRunStatus status;
@@ -38,6 +38,17 @@ public class StateRun {
 
     /** When the person's complete answer, or the script's result, arrived. Null while it is still awaited. */
     private Instant answeredAt;
+
+    /** When someone last sent (part of) an answer. Values the workflow filled in beforehand do not count as one. */
+    private Instant inputProvidedAt;
+
+    /** Whether the state's condition held when it was last checked. A visited state is entered again only when it turns true anew. */
+    private Boolean conditionMet;
+
+    /** What was answered the last time, when the state is entered again. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(columnDefinition = "jsonb")
+    private JsonNode previousInput;
 
     /**
      * Actual runtime input.

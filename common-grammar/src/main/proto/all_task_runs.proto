@@ -30,6 +30,8 @@ message TaskRunDTO {
   // it waits for an answer that the asking user may give
   bool waiting_for_you=18;
   string waiting_since=19;
+  // it halted, and doing its state again could help
+  bool retryable=20;
 }
 
 message GetAllTaskRunsResponse {

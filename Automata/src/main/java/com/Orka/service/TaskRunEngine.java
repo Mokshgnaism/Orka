@@ -11,12 +11,17 @@ import com.Orka.entities.runtime.StateRun;
 import com.Orka.entities.runtime.TaskRun;
 import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.publisher.StateRunEventPublisher;
+import com.Orka.entities.runtime.RunEvent;
+import com.Orka.repository.RunEventRepository;
 import com.Orka.repository.TaskRunRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @Slf4j
@@ -25,7 +30,10 @@ public class TaskRunEngine {
     private final StateRunEventPublisher stateRunEventPublisher;
     private final TaskRunRepository taskRunRepository;
 
-    public TaskRunEngine(StateRunEventPublisher stateRunEventPublisher, TaskRunRepository taskRunRepository) {
+    private final RunEventRepository events;
+
+    public TaskRunEngine(StateRunEventPublisher stateRunEventPublisher, TaskRunRepository taskRunRepository, RunEventRepository events) {
+        this.events = events;
         this.stateRunEventPublisher = stateRunEventPublisher;
         this.taskRunRepository = taskRunRepository;
     }
@@ -45,14 +53,22 @@ public class TaskRunEngine {
             return false;
         }
         EvaluationContext context = new EvaluationContext(workflowRun, workflowRun.getWorkflowDefinition());
-        List<StateRun> satisfied = taskRun.getStateRuns().stream()
-                .filter(stateRun -> isSatisfied(stateRun.getStateDefinition().getConditionToBecomeActive(), context))
-                .toList();
-        if (satisfied.isEmpty()) {
-            return false;
+        List<StateRun> satisfied = new ArrayList<>();
+        Set<StateRun> anew = new HashSet<>();
+        for (StateRun stateRun : taskRun.getStateRuns()) {
+            boolean holds = isSatisfied(stateRun.getStateDefinition().getConditionToBecomeActive(), context);
+            if (holds) {
+                satisfied.add(stateRun);
+                if (Boolean.FALSE.equals(stateRun.getConditionMet())) {
+                    anew.add(stateRun);
+                }
+            }
+            if (!Boolean.valueOf(holds).equals(stateRun.getConditionMet())) {
+                stateRun.setConditionMet(holds);
+            }
         }
-        StateRun next = choose(satisfied, taskRun.getCurrentStateRun());
-        if (next == taskRun.getCurrentStateRun()) {
+        StateRun next = choose(satisfied, anew, taskRun.getCurrentStateRun());
+        if (next == null || next == taskRun.getCurrentStateRun()) {
             return false;
         }
         enter(taskRun, next);
@@ -60,20 +76,20 @@ public class TaskRunEngine {
     }
 
     /**
-     * Highest priority wins. Conditions usually stay true once met, so on a tie the task moves forward to a
-     * state it has not visited yet; it stays put if it is already in a terminal state or nothing new is left.
+     * Highest priority wins. Conditions usually stay true once met, so among equals the task goes to a state it has not
+     * visited yet, or back to one whose condition has just become true again. Otherwise it stays where it is.
+     *
+     * @return the state to be in; null to stay
      */
-    private static StateRun choose(List<StateRun> satisfied, StateRun current) {
-        int top = satisfied.stream().mapToInt(TaskRunEngine::priority).max().orElseThrow();
+    private static StateRun choose(List<StateRun> satisfied, Set<StateRun> anew, StateRun current) {
+        int top = satisfied.stream().mapToInt(TaskRunEngine::priority).max().orElse(0);
         List<StateRun> candidates = satisfied.stream().filter(stateRun -> priority(stateRun) == top).toList();
-        boolean currentIsCandidate = current != null && candidates.contains(current);
-        if (currentIsCandidate && isTerminal(current.getStateDefinition())) {
+        if (candidates.contains(current) && isTerminal(current.getStateDefinition())) {
             return current;
         }
-        return candidates.stream()
-                .filter(stateRun -> stateRun != current && stateRun.getEnteredAt() == null)
-                .findFirst()
-                .orElse(currentIsCandidate ? current : candidates.getFirst());
+        return candidates.stream().filter(stateRun -> stateRun != current && stateRun.getEnteredAt() == null).findFirst()
+                .or(() -> candidates.stream().filter(stateRun -> stateRun != current && anew.contains(stateRun)).findFirst())
+                .orElse(null);
     }
 
     public void setStart(WorkflowRun workflowRun) {
@@ -120,11 +136,18 @@ public class TaskRunEngine {
         boolean terminal = isTerminal(definition);
         boolean aborted = definition.getInternalState() == ORKA_INTERNAL_STATE.ABORTED;
 
+        boolean again = next.getEnteredAt() != null;
         next.setEnteredAt(now);
-        // A person is asked again; a script runs only once per run, so its result stays valid.
-        if (definition.getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT) {
-            next.setAnsweredAt(null);
+        // What the last visit left behind must not decide this one: the person is asked anew, the script runs anew.
+        if (again) {
+            if (next.getInput() != null) {
+                next.setPreviousInput(next.getInput());
+                next.setInput(null);
+            }
+            next.setOutput(null);
         }
+        next.setAnsweredAt(null);
+        next.setInputProvidedAt(null);
         next.setExitedAt(terminal ? now : null);
         next.setStatus(!terminal ? StateRunStatus.ACTIVE : aborted ? StateRunStatus.CANCELLED : StateRunStatus.COMPLETED);
 
@@ -138,6 +161,7 @@ public class TaskRunEngine {
         taskRun.setStatus(!terminal ? TaskRunStatus.RUNNING : aborted ? TaskRunStatus.CANCELLED : TaskRunStatus.COMPLETED);
 
         log.info("Task {} entered state {}", taskRun.getTaskDefinitionName(), definition.getName());
+        events.save(RunEvent.of(RunEvent.Kind.ENTERED, next, null, null));
         stateRunEventPublisher.publishStateRunStartedEvent(next);
     }
 

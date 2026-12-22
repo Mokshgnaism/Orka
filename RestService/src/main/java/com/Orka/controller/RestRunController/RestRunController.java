@@ -34,20 +34,17 @@ public class RestRunController {
 
     @GetMapping("/api/run/tasks")
     public ResponseEntity<GetAllTaskRunsResponse> getAllTaskRuns() {
-        @NonNull
-        User user = (User) Objects.requireNonNull(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getPrincipal());
+        User user = currentUser();
 
         var request = GetAllTaskRunsRequest.newBuilder().setUsername(user.getUsername()).build();
 
          GetAllTaskRunsResponse response =  runManagerClient.getAllTaskRuns(request);
-//         TODO : add a http response to the request body and make sure the same code passes through
          return ResponseEntity.ok().body(response);
     }
 
     @GetMapping("/api/run/workflows")
     public ResponseEntity<GetAllWorkflowRunsResponse> getAllWorkflowRuns() {
-        @NonNull
-        User user = (User) Objects.requireNonNull(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getPrincipal());
+        User user = currentUser();
         var request = GetAllWorkflowRunsRequest.newBuilder().setUsername(user.getUsername()).build();
 
         GetAllWorkflowRunsResponse response = runManagerClient.getAllWorkflowRuns(request);
@@ -58,8 +55,7 @@ public class RestRunController {
 
     @GetMapping("/api/run/task/{id}")
     public ResponseEntity<GetSingleTaskRunResponse>getSingleTaskRun(@PathVariable String id){
-        @NonNull
-        User user = (User) Objects.requireNonNull(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getPrincipal());
+        User user = currentUser();
         var request = GetSingleTaskRunRequest.newBuilder().setId(id).setUsername(user.getUsername()).build();
         GetSingleTaskRunResponse response = runManagerClient.getTaskRunById(request);
         int statusCode = response.getHttpResponse().getStatusCode();
@@ -68,12 +64,37 @@ public class RestRunController {
 
     @GetMapping("/api/run/workflow/{id}")
     public ResponseEntity<GetSingleWorkflowRunResponse>getSingleWorkflowRun(@PathVariable String id){
-        @NonNull
-        User user = (User) Objects.requireNonNull(Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getPrincipal());
+        User user = currentUser();
         var request = GetSingleWorkflowRunRequest.newBuilder().setId(id).setUsername(user.getUsername()).build();
         GetSingleWorkflowRunResponse response = runManagerClient.getWorkflowRunById(request);
         int statusCode = response.getHttpResponse().getStatusCode();
         return ResponseEntity.status(statusCode).body(response);
+    }
+
+    @PostMapping("/api/run/workflow/{id}/cancel")
+    public ResponseEntity<ProtoHttpResponse> cancel(@PathVariable String id) {
+        return answer(runManagerClient.cancel(action(id)));
+    }
+
+    /** Does the state a task halted in again; a failed run goes on. */
+    @PostMapping("/api/run/task/{id}/retry")
+    public ResponseEntity<ProtoHttpResponse> retry(@PathVariable String id) {
+        return answer(runManagerClient.retry(action(id)));
+    }
+
+    /** What the scripts of a task printed, also while they run. */
+    @GetMapping("/api/run/task/{id}/logs")
+    public ResponseEntity<TaskRunLogs> logs(@PathVariable String id) {
+        TaskRunLogs logs = runManagerClient.logs(action(id));
+        return ResponseEntity.status(logs.getHttpResponse().getStatusCode()).body(logs);
+    }
+
+    private static RunActionRequest action(String id) {
+        return RunActionRequest.newBuilder().setId(id).setUsername(currentUser().getUsername()).build();
+    }
+
+    private static ResponseEntity<ProtoHttpResponse> answer(RunActionResponse response) {
+        return ResponseEntity.status(response.getHttpResponse().getStatusCode()).body(response.getHttpResponse());
     }
 
     private static User currentUser() {

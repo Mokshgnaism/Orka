@@ -15,6 +15,9 @@ import com.Orka.authorization.ResourceType;
 import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.entities.runtime.StateRun;
 import com.Orka.entities.runtime.TaskRun;
+import com.Orka.entities.runtime.RunEvent;
+import com.Orka.repository.RunEventRepository;
+import com.Orka.repository.WorkflowRunRepository;
 import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.TaskRunRepository;
 import com.Orka.service.publisher.TaskRunEventPublisher;
@@ -23,7 +26,6 @@ import com.Orka.util.ProtoEnumMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.kafka.shaded.com.google.protobuf.GeneratedMessageV3;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -40,8 +42,13 @@ public class TaskRunService {
     private final StateRunRepository stateRunRepository;
     private final TaskRunEventPublisher taskRunEventPublisher;
     private final AuthorizationService authorizationService;
+    private final WorkflowRunRepository workflowRunRepository;
+    private final RunEventRepository events;
 
-    public TaskRunService(TaskRunRepository taskRunRepository, StateRunRepository stateRunRepository, TaskRunEventPublisher taskRunEventPublisher, AuthorizationService authorizationService) {
+    public TaskRunService(TaskRunRepository taskRunRepository, StateRunRepository stateRunRepository, TaskRunEventPublisher taskRunEventPublisher, AuthorizationService authorizationService,
+                          WorkflowRunRepository workflowRunRepository, RunEventRepository events) {
+        this.workflowRunRepository = workflowRunRepository;
+        this.events = events;
         this.taskRunRepository = taskRunRepository;
         this.stateRunRepository = stateRunRepository;
         this.taskRunEventPublisher = taskRunEventPublisher;
@@ -54,6 +61,8 @@ public class TaskRunService {
         if(taskRunID==null){
             return getNotAvailableResponse("taskRun not found for the given id",404);
         }
+        // Before anything else is read: Automata may be moving the task, or someone else be answering it.
+        taskRunRepository.findWorkflowRunId(taskRunID).ifPresent(workflowRunRepository::findByIdForUpdate);
         try {
             authorizationService.require(request.getUsername(), Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRunID));
         } catch (AuthorizationException e) {
@@ -74,6 +83,8 @@ public class TaskRunService {
             return getNotAvailableResponse("the state does not accept any input please check",404);
         if(stateDefinition.getInternalState() != ORKA_INTERNAL_STATE.WAITING_FOR_INPUT)
             return getNotAvailableResponse("the current state is not waiting for input",409);
+        if(stateRun.getAnsweredAt() != null)
+            return getNotAvailableResponse("someone has already answered this",409);
 
         // Work on a copy: setValue edits in place, and a rejected input must leave the stored one untouched.
         JsonNode currentInput = stateRun.getInput() == null ? null : stateRun.getInput().deepCopy();
@@ -90,11 +101,15 @@ public class TaskRunService {
         }
 
         stateRun.setInput(updatedInput);
+        stateRun.setInputProvidedAt(Instant.now());
         // Fields may be sent one by one. Once all are there Automata may conclude that nothing leads on and stop the run.
         if (request.getPath().equals("$") || InputSchemaValidator.hasEveryField(stateDefinition.getInputDefinition().getJsonSchema(), updatedInput)) {
             stateRun.setAnsweredAt(Instant.now());
         }
         stateRunRepository.save(stateRun);
+        if (taskRun.getWorkflowRun() != null) {
+            events.save(RunEvent.of(RunEvent.Kind.ANSWERED, stateRun, request.getUsername(), null));
+        }
 
         return ProvideInputResponse.newBuilder().setDone(true)
                 .setHttpResponse(
@@ -190,7 +205,6 @@ public class TaskRunService {
                             .getStateDefinition()
                             .getId()
                             .toString());
-            log.info("[we are sending the current internal state as] {} for task run {}",taskRun.getCurrentStateRun().getStateDefinition().getInternalState(), taskRun.getCurrentStateRun().getStateDefinition().getId());
             builder.setCurrentInternalState(ProtoEnumMapper.toProto(taskRun.getCurrentStateRun().getStateDefinition().getInternalState(),OrkaInternalState.class));
         }
 
@@ -204,6 +218,7 @@ public class TaskRunService {
             builder.setWaitingSince(Objects.toString(current.getEnteredAt(), ""));
             builder.setWaitingForYou(authorizationService.can(username, Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId())));
         }
+        builder.setRetryable(RunControlService.isRetryable(taskRun));
         builder.setAnswered(taskRun.getCurrentStateRun() != null && taskRun.getCurrentStateRun().getAnsweredAt() != null);
 
         if (taskRun.getCurrentStateDefinitionName() != null) {
@@ -276,6 +291,18 @@ public class TaskRunService {
     }
 
 
+    /** Someone who is asked again starts from what was answered before. */
+    private static JsonNode shownInput(StateRun stateRun){
+        if (stateRun.getAnsweredAt() != null || !(stateRun.getPreviousInput() instanceof com.fasterxml.jackson.databind.node.ObjectNode previous)) {
+            return stateRun.getInput();
+        }
+        var shown = previous.deepCopy();
+        if (stateRun.getInput() instanceof com.fasterxml.jackson.databind.node.ObjectNode current) {
+            shown.setAll(current);
+        }
+        return shown;
+    }
+
     private StateRunDTO toStateRunDTO(StateRun stateRun){
         var builder = StateRunDTO.newBuilder().setStateRunId(stateRun.getId().toString());
         if (stateRun.getStateDefinition().getInputDefinition() != null) {
@@ -284,7 +311,7 @@ public class TaskRunService {
         if (stateRun.getStateDefinition().getOutputDefinition() != null) {
             builder.setOutputSchema(Objects.toString(stateRun.getStateDefinition().getOutputDefinition().getJsonSchema(), ""));
         }
-        builder.setInputValue(JsonUtility.translateToProtobufValue(stateRun.getInput()))
+        builder.setInputValue(JsonUtility.translateToProtobufValue(shownInput(stateRun)))
                 .setOutputValue(JsonUtility.translateToProtobufValue(stateRun.getOutput()))
                 .setInternalState(ProtoEnumMapper.toProto(stateRun.getStateDefinition().getInternalState(),OrkaInternalState.class));
         if(stateRun.getStateDefinition().getScriptDefinition()!=null){

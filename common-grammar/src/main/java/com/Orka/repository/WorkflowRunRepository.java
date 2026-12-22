@@ -16,6 +16,13 @@ public interface WorkflowRunRepository extends JpaRepository<WorkflowRun, UUID> 
     @Query("SELECT wr FROM WorkflowRun wr WHERE wr.id = :id")
     java.util.Optional<WorkflowRun> findByIdForUpdate(@Param("id") UUID id);
 
+    /** Runs that are not over. Looking at one again is harmless and picks up whatever a lost message left undone. */
+    @Query("SELECT wr.id FROM WorkflowRun wr WHERE wr.status IN (com.Orka.ENUM.status.WorkflowRunStatus.CREATED, com.Orka.ENUM.status.WorkflowRunStatus.RUNNING) AND wr.startedAt < :before ORDER BY wr.startedAt")
+    List<UUID> findOpen(@Param("before") java.time.Instant before);
+
+    @Query("SELECT COUNT(wr) FROM WorkflowRun wr WHERE wr.workflowDefinition.name = :name AND wr.workflowDefinition.creatorName = :creator AND wr.scheduled = true AND wr.status IN (com.Orka.ENUM.status.WorkflowRunStatus.CREATED, com.Orka.ENUM.status.WorkflowRunStatus.RUNNING)")
+    long countOpenScheduled(@Param("creator") String creator, @Param("name") String name);
+
     @Query("""
 SELECT DISTINCT wr
 FROM WorkflowRun wr

@@ -78,10 +78,10 @@ public class WorkflowDefinitionAssembler {
 
 
         if(startTaskDefinitionIds.isEmpty()){
-            throw new IllegalArgumentException("Task definition id is empty");
+            throw new IllegalArgumentException("The start task '" + startTaskDefinitionName + "' does not exist");
         }
         if(stateDefinitionsList.isEmpty()){
-            throw new IllegalArgumentException("State definition id is empty");
+            throw new IllegalArgumentException("The start state '" + startStateDefinitionName + "' does not exist in task '" + startTaskDefinitionName + "'");
         }
         log.info("[CREATED] start State Name {}",stateDefinitionsList.getFirst().getName());
 
@@ -92,7 +92,7 @@ public class WorkflowDefinitionAssembler {
 
         Set<String>stateNames =  createdVariableDefinitions.stream().map(com.Orka.internal.VariableDefinition::getName).collect(Collectors.toSet());
         if(stateNames.size() != createdVariableDefinitions.size()){
-            throw new IllegalArgumentException("Duplicated state Names");
+            throw new IllegalArgumentException("Duplicated variable names");
         }
 
         createdTaskDefinitions.stream().map(td -> {log.debug("[CREATED] task : \n" +
@@ -157,6 +157,7 @@ public class WorkflowDefinitionAssembler {
 
 //        resolve the ids which were not filled by us in the dfs (state input reference and state output reference only contained ids until this point)
         WorkflowReferenceResolver.resolve(workflowDefinition);
+        com.Orka.assembler.utilResolver.DefinitionValidator.validate(workflowDefinition);
         return workflowDefinition;
     }
 }

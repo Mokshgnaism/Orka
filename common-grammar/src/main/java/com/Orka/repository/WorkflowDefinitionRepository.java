@@ -18,6 +18,10 @@ public interface WorkflowDefinitionRepository extends JpaRepository<WorkflowDefi
     """)
     List<WorkflowDefinition> findAuthorizedWorkflows(@Param("username") String username);
 
+    /** The newest version comes first. Definitions from before creation times were kept count as the oldest. */
+    @Query("SELECT wd FROM WorkflowDefinition wd WHERE wd.creatorName = :creator AND wd.name = :name ORDER BY wd.createdAt DESC NULLS LAST, wd.version DESC")
+    List<WorkflowDefinition> findVersions(@Param("creator") String creator, @Param("name") String name);
+
     /** Superset of definitions a user may see; callers must still filter through AuthorizationService. */
     @Query("""
     SELECT DISTINCT wd

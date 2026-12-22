@@ -31,7 +31,9 @@ class ScriptCompletionServiceTest {
         execution.setRunning(true);
         when(executions.findById(job.executionId())).thenReturn(Optional.of(execution));
 
-        new ScriptCompletionService(mock(StateRunRepository.class), executions, mock(TaskRunRepository.class), publisher)
+        StateRunRepository states = mock(StateRunRepository.class);
+        when(states.findById(any())).thenReturn(Optional.of(new com.Orka.entities.runtime.StateRun()));
+        new ScriptCompletionService(states, executions, mock(TaskRunRepository.class), publisher)
                 .complete(job, new ScriptOutcome(-1, "x".repeat(2_000_000), "", null, "timed out"));
 
         assertThat(execution.isRunning()).isFalse();

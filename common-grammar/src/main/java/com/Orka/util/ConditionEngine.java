@@ -23,6 +23,30 @@ public final class ConditionEngine {
         return evaulatePostfix(postfix,results);
 
     }
+    /** @return what is wrong with the expression, or null when it can be evaluated */
+    public static String problem(Condition condition){
+        if(condition.getAtomicConditions().isEmpty()){
+            return null; // never true, whatever the expression says
+        }
+        Map<String,Boolean> anything = new HashMap<>();
+        for(AtomicCondition atomicCondition : condition.getAtomicConditions()){
+            if(anything.put(atomicCondition.getName(), false) != null){
+                return "two conditions are named '" + atomicCondition.getName() + "'";
+            }
+        }
+        try {
+            List<String> postfix = toPostfix(tokenize(condition.getExpression()));
+            evaulatePostfix(postfix, anything);
+            long operands = postfix.stream().filter(token -> precedence(token) == 0).count();
+            long joins = postfix.stream().filter(token -> token.equals("&&") || token.equals("||")).count();
+            return operands == joins + 1 ? null : "the expression '" + condition.getExpression() + "' is incomplete";
+        } catch (java.util.EmptyStackException e) {
+            return "the expression '" + condition.getExpression() + "' is incomplete";
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
     private static Map<String,Boolean> evaulateAtomicConditions(
             List<AtomicCondition>atomicConditions,
             EvaluationContext context,

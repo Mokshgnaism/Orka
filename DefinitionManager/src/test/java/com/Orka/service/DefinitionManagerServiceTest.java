@@ -43,6 +43,9 @@ class DefinitionManagerServiceTest {
     @Mock
     private AuthorizationService authorizationService;
 
+    @Mock
+    private com.Orka.repository.WorkflowSettingsRepository settings;
+
     @InjectMocks
     private DefinitionManagerService definitionManagerService;
 
@@ -162,7 +165,7 @@ class DefinitionManagerServiceTest {
         WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
         when(workflowDefinitionRepository.findVisibleCandidates("creator")).thenReturn(List.of(workflow));
         when(authorizationService.filterVisible(eq("creator"), any(), any(), any())).thenReturn(List.of(workflow));
-        when(authorizationService.can("creator", Action.MANAGE_ACCESS, ResourceRef.workflowDefinition(workflow.getId()))).thenReturn(true);
+        when(authorizationService.actions("creator", ResourceRef.workflowDefinition(workflow.getId()))).thenReturn(java.util.Set.of(Action.VIEW, Action.START_RUN, Action.MANAGE_ACCESS));
         CapturingObserver<GetAllWorkflowDefinitionsResponse> observer = new CapturingObserver<>();
 
         definitionManagerService.getAllWorkflowDefinitions(observer, "creator");
@@ -222,6 +225,36 @@ class DefinitionManagerServiceTest {
         com.google.protobuf.util.JsonFormat.parser().merge(response.getSource(), opened);
         assertEquals(validRequest.toBuilder().clearUsername().clearCreatorName().build(), opened.build());
         assertTrue(response.getDefinition().getOpenable());
+    }
+
+    @Test
+    void aScheduleBelongsToTheWorkflowAndRunsInTheNameOfWhoSetIt() {
+        WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
+        when(workflowDefinitionRepository.findById(workflow.getId())).thenReturn(java.util.Optional.of(workflow));
+        when(settings.findByCreatorNameAndName(any(), any())).thenReturn(java.util.Optional.empty());
+        var request = com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest.newBuilder().setId(workflow.getId().toString()).setUsername("ann");
+
+        definitionManagerService.updateSettings(request.setCron("0 9 * * 1-5").setZone("Asia/Kolkata").build());
+
+        var saved = org.mockito.ArgumentCaptor.forClass(com.Orka.entities.definition.WorkflowSettings.class);
+        verify(settings).save(saved.capture());
+        assertEquals("ann", saved.getValue().getScheduledBy());
+        assertEquals(workflow.getName(), saved.getValue().getName());
+        assertTrue(saved.getValue().getNextRunAt().isAfter(java.time.Instant.now()));
+
+        var refused = assertThrows(io.grpc.StatusRuntimeException.class, () -> definitionManagerService.updateSettings(request.setCron("every day").build()));
+        assertEquals(io.grpc.Status.Code.INVALID_ARGUMENT, refused.getStatus().getCode());
+    }
+
+    @Test
+    void onlyAManagerMayPauseAWorkflow() {
+        WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
+        doThrow(new com.Orka.authorization.AuthorizationException(com.Orka.authorization.AuthorizationException.Reason.FORBIDDEN, "no"))
+                .when(authorizationService).require(eq("viewer"), eq(Action.MANAGE_ACCESS), any());
+        var request = com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest.newBuilder().setId(workflow.getId().toString()).setUsername("viewer").setPaused(true).build();
+        var refused = assertThrows(io.grpc.StatusRuntimeException.class, () -> definitionManagerService.updateSettings(request));
+        assertEquals(io.grpc.Status.Code.PERMISSION_DENIED, refused.getStatus().getCode());
+        verify(settings, never()).save(any());
     }
 
     @Test

@@ -11,16 +11,24 @@ import java.util.UUID;
  *
  * @param attempt    1 for the first run
  * @param maxRetries how many more times to run after the first one fails
+ * @param firstAttempt the number of the attempt this visit of the state began with; earlier ones belong to earlier visits
+ * @param live output so far, for whoever is watching
  */
 public record ScriptJob(UUID executionId, UUID stateRunId, String image, String command,
                         Map<String, String> environment, JsonNode input, Duration timeout,
-                        int attempt, int maxRetries) {
+                        int attempt, int maxRetries, int firstAttempt, LiveOutput live) {
+
+    public ScriptJob(UUID executionId, UUID stateRunId, String image, String command, Map<String, String> environment,
+                     JsonNode input, Duration timeout, int attempt, int maxRetries) {
+        this(executionId, stateRunId, image, command, environment, input, timeout, attempt, maxRetries, attempt, new LiveOutput());
+    }
+
 
     public boolean canRetry() {
-        return attempt <= maxRetries;
+        return attempt - firstAttempt < maxRetries;
     }
 
     public ScriptJob nextAttempt(UUID nextExecutionId) {
-        return new ScriptJob(nextExecutionId, stateRunId, image, command, environment, input, timeout, attempt + 1, maxRetries);
+        return new ScriptJob(nextExecutionId, stateRunId, image, command, environment, input, timeout, attempt + 1, maxRetries, firstAttempt, new LiveOutput());
     }
 }

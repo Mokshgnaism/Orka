@@ -3,14 +3,8 @@ package com.Orka.controller;
 import com.Orka.apiContract.generated.TaskRunInputProvidedEvent;
 import com.Orka.apiContract.generated.ScriptExecutionResult;
 import com.Orka.apiContract.generated.WorkflowRunCreatedEvent;
-import com.Orka.entities.condition.EvaluationContext;
-import com.Orka.entities.definition.WorkflowDefinition;
-import com.Orka.entities.runtime.StateRun;
-import com.Orka.entities.runtime.TaskRun;
-import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.TaskRunRepository;
-import com.Orka.service.TaskRunEngine;
 import com.Orka.service.WorkflowRunEngine;
 import com.google.protobuf.InvalidProtocolBufferException;
 import lombok.extern.slf4j.Slf4j;
@@ -33,58 +27,24 @@ public class KafkaController {
         this.stateRunRepository = stateRunRepository;
         this.workflowRunEngine = workflowRunEngine;
         this.taskRunRepository = taskRunRepository;
-        System.out.println("Kafka Controller initialized");
     }
 
-    @KafkaListener(
-            topics = KafkaTopics.WORKFLOW_CREATED,
-            groupId = KafkaTopics.WORKFLOW_CREATED + "- automata service -group"
-    )
-    public void listen_workflow_created(byte[] event) {
-        WorkflowRunCreatedEvent workflowRunCreatedEvent = null;
-        System.out.println("Received Workflow Created Event from topic - " + event.length);
-        try {
-            workflowRunCreatedEvent = WorkflowRunCreatedEvent.parseFrom(event);
-
-            workflowRunEngine.advanceWorkflow(UUID.fromString(workflowRunCreatedEvent.getWorkflowRunId()), true);
-        } catch (InvalidProtocolBufferException invalidProtocolBufferException) {
-            log.error("invalidProtocolBufferException", invalidProtocolBufferException);
-            log.error("error at workflow listen_workflow_created");
-            invalidProtocolBufferException.printStackTrace();
-        } catch (Exception e) {
-            log.error("error at workflow listen_workflow_created", e);
-            e.printStackTrace();
-            throw e;
-        }
+    @KafkaListener(topics = KafkaTopics.WORKFLOW_CREATED, groupId = KafkaTopics.WORKFLOW_CREATED + "- automata service -group")
+    public void listen_workflow_created(byte[] event) throws InvalidProtocolBufferException {
+        workflowRunEngine.advanceWorkflow(UUID.fromString(WorkflowRunCreatedEvent.parseFrom(event).getWorkflowRunId()), true);
     }
 
-    @KafkaListener(
-            topics = KafkaTopics.SCRIPT_COMPLETED,
-            groupId = KafkaTopics.SCRIPT_COMPLETED + "-automata service -group"
-    )
-    public void listen_script_completed(byte[] event) {
-        try{
-            ScriptExecutionResult scriptExecutionResult = ScriptExecutionResult.parseFrom(event);
-            log.info("Received ScriptExecutionResult from Kafka topic: {}", scriptExecutionResult);
-            UUID stateRunId = UUID.fromString(scriptExecutionResult.getStateRunId());
-            // Only the id: the entities must be read after the run is locked, or they may be stale.
-            UUID workflowRunId = stateRunRepository.findWorkflowRunId(stateRunId)
-                    .orElseThrow(() -> new IllegalStateException("state run not found: " + stateRunId));
-            workflowRunEngine.scriptCompleted(workflowRunId, stateRunId, !scriptExecutionResult.getError().isBlank());
-        }catch (InvalidProtocolBufferException invalidProtocolBufferException){
-            log.error("invalidProtocolBufferException",invalidProtocolBufferException);
-            log.error("error at listen_script_completed");
-            invalidProtocolBufferException.printStackTrace();
-        } catch (Exception e) {
-            e.printStackTrace();
-            throw new RuntimeException(e);
-        }
+    @KafkaListener(topics = KafkaTopics.SCRIPT_COMPLETED, groupId = KafkaTopics.SCRIPT_COMPLETED + "-automata service -group")
+    public void listen_script_completed(byte[] event) throws InvalidProtocolBufferException {
+        ScriptExecutionResult result = ScriptExecutionResult.parseFrom(event);
+        UUID stateRunId = UUID.fromString(result.getStateRunId());
+        // Only the id: the entities must be read after the run is locked, or they may be stale.
+        UUID workflowRunId = stateRunRepository.findWorkflowRunId(stateRunId)
+                .orElseThrow(() -> new IllegalStateException("state run not found: " + stateRunId));
+        workflowRunEngine.scriptCompleted(workflowRunId, stateRunId, result.getError().isBlank() ? null : result.getError());
     }
 
-    @KafkaListener(
-            topics = KafkaTopics.TASK_INPUT_PROVIDED,
-            groupId = KafkaTopics.TASK_INPUT_PROVIDED + "-automata -group"
-    )
+    @KafkaListener(topics = KafkaTopics.TASK_INPUT_PROVIDED, groupId = KafkaTopics.TASK_INPUT_PROVIDED + "-automata -group")
     public void listen_input_provided(byte[] event) throws InvalidProtocolBufferException {
         UUID taskRunId = UUID.fromString(TaskRunInputProvidedEvent.parseFrom(event).getTaskRunID());
         log.info("Received input provided event for {}", taskRunId);

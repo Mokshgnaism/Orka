@@ -40,6 +40,16 @@ public class ScriptExecution {
 
     private Integer exitCode;
 
+    /** Why the attempt failed, in words. Blank when it did not. */
+    @Column(columnDefinition = "text")
+    private String error;
+
+    /** {@link StateRun#getEnteredAt()} of the visit this attempt belongs to: a state entered again runs its script again. */
+    private Instant visit;
+
+    /** Refreshed while the attempt runs. When it stops, the ScriptExecutor that ran it is gone. */
+    private Instant heartbeatAt;
+
     @Column(columnDefinition = "text")
 
     private String stdout;

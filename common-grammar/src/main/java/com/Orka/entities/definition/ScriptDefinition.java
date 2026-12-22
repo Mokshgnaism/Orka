@@ -26,6 +26,7 @@ public class ScriptDefinition {
 
     String dockerImage;
 
+    @Column(columnDefinition = "text")
     String entryCommand;
 
     Integer timeout ; // in seconds; null or 0 means the ScriptExecutor default

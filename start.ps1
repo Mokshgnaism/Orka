@@ -19,7 +19,7 @@ function Wait-Port([int]$Port, [string]$Name, [int]$Seconds = 90) {
     throw "$Name did not start within $Seconds seconds. See the logs folder."
 }
 function Start-OrkaService([string]$Name) {
-    $p = Start-Process java -ArgumentList '-jar', "$Name\target\$Name-0.0.1-SNAPSHOT.jar" -NoNewWindow -PassThru `
+    $p = Start-Process java -ArgumentList '-Xmx512m', '-jar', "$Name\target\$Name-0.0.1-SNAPSHOT.jar" -NoNewWindow -PassThru `
         -RedirectStandardOutput "logs\$Name.log" -RedirectStandardError "logs\$Name.err.log"
     [void]$started.Add([pscustomobject]@{ Name = $Name; Process = $p })
 }
@@ -72,7 +72,9 @@ try {
     $stale = $services | Where-Object { $jar = "$_\target\$_-0.0.1-SNAPSHOT.jar"; -not (Test-Path $jar) -or (Get-Item $jar).LastWriteTime -lt $newest }
     if ($Build -or $stale) {
         Write-Host 'Building the services...'
-        & .\mvnw.cmd -q -T 4 package -DskipTests
+        & .\mvnw.cmd -q -T 4 package '-Dmaven.test.skip=true'
+        # An editor that compiles into the same folders at the same moment can break a build. Then it works the second time.
+        if ($LASTEXITCODE -ne 0) { Write-Host 'Building once more...'; & .\mvnw.cmd -q -T 4 package '-Dmaven.test.skip=true' }
         if ($LASTEXITCODE -ne 0) { throw 'The build failed.' }
     }
     if (-not (Test-Path frontend\node_modules)) {

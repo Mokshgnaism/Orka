@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /** Stores a script's outcome, then tells the other services. Every started script ends up here, failed or not. */
 @Service
@@ -37,16 +38,25 @@ public class ScriptCompletionService {
         this.kafkaPublisher = kafkaPublisher;
     }
 
-    /** Stores the failed attempt and records the next one. The other services are not told: the script is still going. */
+    /**
+     * Stores the failed attempt and records the next one. The other services are not told: the script is still going.
+     *
+     * @return null when this attempt was given up as lost and someone else carries on
+     */
     @Transactional
     public ScriptJob startRetry(ScriptJob job, ScriptOutcome failure) {
         ScriptExecution failed = finish(job, failure);
+        if (failed == null) {
+            return null;
+        }
         ScriptExecution next = new ScriptExecution();
         next.setScriptDefinition(failed.getScriptDefinition());
         next.setStateRun(failed.getStateRun());
         next.setAttemptNumber(job.attempt() + 1);
         next.setRunning(true);
         next.setStartedAt(Instant.now());
+        next.setHeartbeatAt(Instant.now());
+        next.setVisit(failed.getVisit());
         next = scriptExecutionRepository.save(next);
         taskRunRepository.incrementRetryCount(job.stateRunId());
         return job.nextAttempt(next.getId());
@@ -54,14 +64,25 @@ public class ScriptCompletionService {
 
     @Transactional
     public void complete(ScriptJob job, ScriptOutcome outcome) {
-        finish(job, outcome);
+        ScriptExecution execution = finish(job, outcome);
+        if (execution == null) {
+            return;
+        }
+        StateRun stateRun = stateRunRepository.findById(job.stateRunId()).orElseThrow();
+        // The task may have left the state meanwhile, and even be back in it: then this result is an old one.
+        if (execution.getVisit() != null && !execution.getVisit().equals(stateRun.getEnteredAt())) {
+            return;
+        }
         if (outcome.output() != null) {
-            StateRun stateRun = stateRunRepository.findById(job.stateRunId()).orElseThrow();
             stateRun.setOutput(outcome.output());
         }
+        announce(job.stateRunId(), outcome);
+    }
 
+    /** Tells the others once the result is committed. */
+    void announce(UUID stateRunId, ScriptOutcome outcome) {
         ScriptExecutionResult event = ScriptExecutionResult.newBuilder()
-                .setStateRunId(job.stateRunId().toString())
+                .setStateRunId(stateRunId.toString())
                 .setExitCode(outcome.exitCode())
                 .setError(outcome.error())
                 .setStdout(tail(outcome.stdout()))
@@ -72,11 +93,15 @@ public class ScriptCompletionService {
 
     private ScriptExecution finish(ScriptJob job, ScriptOutcome outcome) {
         ScriptExecution execution = scriptExecutionRepository.findById(job.executionId()).orElseThrow();
+        if (!execution.isRunning()) {
+            return null; // given up as lost meanwhile
+        }
         execution.setRunning(false);
         execution.setCompletedAt(Instant.now());
         execution.setExitCode(outcome.exitCode());
         execution.setStdout(outcome.stdout());
         execution.setStderr(outcome.stderr());
+        execution.setError(outcome.error());
         return execution;
     }
 

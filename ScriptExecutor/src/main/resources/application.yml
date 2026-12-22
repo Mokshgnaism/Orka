@@ -1,8 +1,8 @@
 spring:
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
-    username: postgres
-    password: Mokshgna@123
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
 
     hikari:
       maximum-pool-size: 10
@@ -14,6 +14,7 @@ spring:
       mode: always # runs schema.sql
 
   jpa:
+    open-in-view: false
     defer-datasource-initialization: true # after Hibernate has created the tables
     hibernate:
       ddl-auto: update
@@ -30,8 +31,14 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
 
+orka:
+  script:
+    parallel: ${ORKA_SCRIPTS_PARALLEL:4} # more than this many wait for their turn
+    memory: ${ORKA_SCRIPT_MEMORY:1g}
+    cpus: ${ORKA_SCRIPT_CPUS:1}
+
 logging:
   level:
-    com.Orka: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.orm.jdbc.bind: TRACE
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

@@ -5,6 +5,7 @@ import com.Orka.apiContract.generated.ProvideInputResponse;
 import com.Orka.apiContract.generated.StartWorkflowRunRequest;
 import com.Orka.apiContract.generated.StartWorkflowRunResponse;
 import com.Orka.apiContract.generated.services.RunManagerGrpc;
+import com.Orka.service.RunControlService;
 import com.Orka.service.TaskRunService;
 import com.Orka.service.WorkflowRunService;
 import io.grpc.stub.StreamObserver;
@@ -15,76 +16,70 @@ import org.springframework.grpc.server.service.GrpcService;
 public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
     private final WorkflowRunService workflowRunService;
     private final TaskRunService taskRunService;
+    private final RunControlService runControlService;
 
-    public RunManagerServiceImpl(WorkflowRunService workflowRunService, TaskRunService taskRunService) {
+    public RunManagerServiceImpl(WorkflowRunService workflowRunService, TaskRunService taskRunService, RunControlService runControlService) {
         this.workflowRunService = workflowRunService;
         this.taskRunService = taskRunService;
+        this.runControlService = runControlService;
     }
 
-    @Override
-    public void startWorkflowRun(StartWorkflowRunRequest request,
-                                 StreamObserver<StartWorkflowRunResponse> responseObserver) {
-
+    /** A raw exception reaches the caller as UNKNOWN without a message, and one that is not answered at all keeps it waiting. */
+    private static <T> void answer(StreamObserver<T> observer, java.util.function.Supplier<T> work) {
+        T result;
         try {
-            responseObserver.onNext(workflowRunService.startWorkflowRun(request));
-            responseObserver.onCompleted();
-
+            result = work.get();
         } catch (Exception e) {
-
-            e.printStackTrace();
-
-            responseObserver.onError(
-                    io.grpc.Status.INTERNAL
-                            .withDescription(e.getMessage())
-                            .withCause(e)
-                            .asRuntimeException());
+            log.error("Call failed", e);
+            observer.onError(io.grpc.Status.INTERNAL.withDescription("something went wrong in RunManager").withCause(e).asRuntimeException());
+            return;
         }
+        observer.onNext(result);
+        observer.onCompleted();
     }
 
     @Override
-    public void provideInput(ProvideInputRequest request, StreamObserver<ProvideInputResponse>streamObserver){
-        ProvideInputResponse response = taskRunService.provideInput(request);
-        streamObserver.onNext(response);
-        streamObserver.onCompleted();
+    public void startWorkflowRun(StartWorkflowRunRequest request, StreamObserver<StartWorkflowRunResponse> observer) {
+        answer(observer, () -> workflowRunService.startWorkflowRun(request));
     }
 
     @Override
-    public void getAllWorkflowRuns(GetAllWorkflowRunsRequest request, StreamObserver<GetAllWorkflowRunsResponse> responseObserver) {
-        try{
-            responseObserver.onNext(workflowRunService.getAllWorkflowRuns(request.getUsername()));
-            responseObserver.onCompleted();
-        }
-        catch (Exception e){
-            log.error(e.getMessage(), e);
-            responseObserver.onError(e);
-        }
-    }
-
-
-    @Override
-    public void getAllTaskRuns(GetAllTaskRunsRequest request, StreamObserver<GetAllTaskRunsResponse> responseObserver) {
-        GetAllTaskRunsResponse response = taskRunService.getAllTaskRuns(request.getUsername());
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
+    public void provideInput(ProvideInputRequest request, StreamObserver<ProvideInputResponse> observer) {
+        answer(observer, () -> taskRunService.provideInput(request));
     }
 
     @Override
-    public void getTaskRunById(GetSingleTaskRunRequest request, StreamObserver<GetSingleTaskRunResponse> responseObserver) {
-        GetSingleTaskRunResponse response = taskRunService.getTaskRunById(request.getId(),request.getUsername());
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
+    public void getAllWorkflowRuns(GetAllWorkflowRunsRequest request, StreamObserver<GetAllWorkflowRunsResponse> observer) {
+        answer(observer, () -> workflowRunService.getAllWorkflowRuns(request.getUsername()));
     }
 
     @Override
-    public void getWorkflowRunById(GetSingleWorkflowRunRequest request, StreamObserver<GetSingleWorkflowRunResponse> responseObserver) {
-        try{
-            GetSingleWorkflowRunResponse response = workflowRunService.getWorkflowRunById(request,request.getUsername());
-            responseObserver.onNext(response);
-            responseObserver.onCompleted();
-        }catch (Exception e){
-            e.printStackTrace();
-            responseObserver.onError(e);
-        }
+    public void getAllTaskRuns(GetAllTaskRunsRequest request, StreamObserver<GetAllTaskRunsResponse> observer) {
+        answer(observer, () -> taskRunService.getAllTaskRuns(request.getUsername()));
+    }
 
+    @Override
+    public void getTaskRunById(GetSingleTaskRunRequest request, StreamObserver<GetSingleTaskRunResponse> observer) {
+        answer(observer, () -> taskRunService.getTaskRunById(request.getId(), request.getUsername()));
+    }
+
+    @Override
+    public void getWorkflowRunById(GetSingleWorkflowRunRequest request, StreamObserver<GetSingleWorkflowRunResponse> observer) {
+        answer(observer, () -> workflowRunService.getWorkflowRunById(request, request.getUsername()));
+    }
+
+    @Override
+    public void cancelWorkflowRun(RunActionRequest request, StreamObserver<RunActionResponse> observer) {
+        answer(observer, () -> runControlService.cancel(request));
+    }
+
+    @Override
+    public void retryTaskRun(RunActionRequest request, StreamObserver<RunActionResponse> observer) {
+        answer(observer, () -> runControlService.retry(request));
+    }
+
+    @Override
+    public void getTaskRunLogs(RunActionRequest request, StreamObserver<TaskRunLogs> observer) {
+        answer(observer, () -> runControlService.logs(request));
     }
 }

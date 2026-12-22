@@ -35,4 +35,16 @@ public class RunManagerClient {
         return stub.getWorkflowRunById(request);
     }
 
+
+    public com.Orka.apiContract.generated.RunActionResponse cancel(com.Orka.apiContract.generated.RunActionRequest request){
+        return stub.cancelWorkflowRun(request);
+    }
+
+    public com.Orka.apiContract.generated.RunActionResponse retry(com.Orka.apiContract.generated.RunActionRequest request){
+        return stub.retryTaskRun(request);
+    }
+
+    public com.Orka.apiContract.generated.TaskRunLogs logs(com.Orka.apiContract.generated.RunActionRequest request){
+        return stub.getTaskRunLogs(request);
+    }
 }

@@ -24,8 +24,7 @@ public class StateOutputReference extends DataReference {
 
     private UUID taskDefinitionId;
 
-    @ManyToOne(fetch = FetchType.LAZY,
-    cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateDefinition stateDefinition;
 
 
@@ -48,7 +47,9 @@ public class StateOutputReference extends DataReference {
             throw new RuntimeException("No task definition found with id " + taskDefinitionId);
         }
         TaskRun taskRun = taskRunOptional.get();
-        StateRun stateRun = taskRun.getStateRuns().stream().filter(sr->stateDefinitionName.equals(sr.getStateDefinition().getName())).findFirst().get();
+        StateRun stateRun = taskRun.getStateRuns().stream().filter(sr->stateDefinitionName.equals(sr.getStateDefinition().getName())).findFirst().orElse(null);
+        if(stateRun == null)
+            return null;
         JsonNode output = stateRun.getOutput();
         return JsonUtility.getValue(output,jsonPath);
     }

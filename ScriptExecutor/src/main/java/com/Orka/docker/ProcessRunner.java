@@ -26,11 +26,16 @@ final class ProcessRunner {
 
     static Result run(List<String> command, Duration timeout, Runnable onTimeout, ExecutorService executor)
             throws IOException, InterruptedException {
+        return run(command, timeout, onTimeout, executor, new LiveOutput());
+    }
+
+    static Result run(List<String> command, Duration timeout, Runnable onTimeout, ExecutorService executor, LiveOutput live)
+            throws IOException, InterruptedException {
         Process process = new ProcessBuilder(command).start();
         try {
             process.getOutputStream().close();
-            CompletableFuture<String> stdout = CompletableFuture.supplyAsync(() -> drain(process.getInputStream()), executor);
-            CompletableFuture<String> stderr = CompletableFuture.supplyAsync(() -> drain(process.getErrorStream()), executor);
+            CompletableFuture<String> stdout = CompletableFuture.supplyAsync(() -> drain(process.getInputStream(), live::stdout), executor);
+            CompletableFuture<String> stderr = CompletableFuture.supplyAsync(() -> drain(process.getErrorStream(), live::stderr), executor);
             boolean finished = process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
                 onTimeout.run();
@@ -47,13 +52,17 @@ final class ProcessRunner {
         return stream.completeOnTimeout("", 10, TimeUnit.SECONDS).exceptionally(e -> "").join();
     }
 
-    private static String drain(InputStream stream) {
+    private static String drain(InputStream stream, java.util.function.Consumer<String> live) {
         StringBuilder captured = new StringBuilder();
         try (Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
             char[] buffer = new char[8192];
             int read;
             while ((read = reader.read(buffer)) != -1) {
-                captured.append(buffer, 0, Math.min(read, MAX_CAPTURED_CHARS - captured.length()));
+                int kept = Math.min(read, MAX_CAPTURED_CHARS - captured.length());
+                if (kept > 0) {
+                    captured.append(buffer, 0, kept);
+                    live.accept(new String(buffer, 0, kept));
+                }
             }
         } catch (IOException e) {
             if (captured.isEmpty()) {

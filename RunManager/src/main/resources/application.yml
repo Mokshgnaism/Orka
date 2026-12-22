@@ -17,15 +17,22 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
 
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
-    username: postgres
-    password: Mokshgna@123
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
 
     hikari:
       maximum-pool-size: 10
       minimum-idle: 2
       auto-commit: false
+
+logging:
+  level:
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

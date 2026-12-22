@@ -17,7 +17,7 @@ import com.Orka.apiContract.generated.*;
 
 import java.util.Objects;
 
-@RestController("/api/definition")
+@RestController
 public class RestDefinitionController {
     private final DefinitionManagerClient definitionManagerClient;
 
@@ -51,6 +51,12 @@ public class RestDefinitionController {
     public ResponseEntity<GetWorkflowDefinitionResponse> getWorkflowDefinition(@PathVariable String id) {
         return ResponseEntity.ok(definitionManagerClient.getWorkflowDefinition(
                 GetWorkflowDefinitionRequest.newBuilder().setId(id).setUsername(currentUsername()).build()));
+    }
+
+    /** Pause and schedule, for all versions of the workflow. Fields that are left out stay as they are. */
+    @PostMapping("/api/definition/workflowdefinitions/{id}/settings")
+    public ResponseEntity<com.Orka.apiContract.generated.WorkflowDefinitionDTO> settings(@PathVariable String id, @RequestBody com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest request) {
+        return ResponseEntity.ok(definitionManagerClient.updateSettings(request.toBuilder().setId(id).setUsername(currentUsername()).build()));
     }
 
     @PostMapping("/api/definition/workflowdefinitions")

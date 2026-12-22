@@ -20,6 +20,7 @@ public class Condition {
     @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true,mappedBy = "condition")
     private List<AtomicCondition> atomicConditions;
 
+    @Column(columnDefinition = "text")
     private String expression;
 //    we are naming this and defaults to stateNameCondition
     private String name;

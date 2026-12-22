@@ -1,4 +1,13 @@
 package com.Orka.service;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.List;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.annotation.Value;
+import com.Orka.ENUM.status.WorkflowRunStatus;
+import com.Orka.entities.runtime.TaskRun;
 
 import com.Orka.apiContract.generated.StateRunStartedEvent;
 import com.Orka.constants.ExecutionContract;
@@ -12,11 +21,9 @@ import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.internal.VariableDefinition;
 import com.Orka.repository.ScriptExecutionRepository;
 import com.Orka.repository.StateRunRepository;
-import com.Orka.util.AfterCommit;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -26,74 +33,201 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
 @Slf4j
-@Transactional
 @Service
 public class ScriptRunner {
+    /** Longer without a sign of life, and whoever ran the script is gone. */
+    static final Duration ABANDONED_AFTER = Duration.ofSeconds(60);
+    /** A script abandoned longer than this is not run again: what it does may no longer be wanted. */
+    static final Duration TOO_LATE_AFTER = Duration.ofHours(1);
+    /** An attempt that takes this program down with it must not do so forever. */
+    static final int MAX_LOST = 3;
+
     private final StateRunRepository stateRunRepository;
     private final ScriptExecutionRepository scriptExecutionRepository;
     private final DockerScriptExecutor dockerScriptExecutor;
     private final ScriptCompletionService scriptCompletionService;
     private final ExecutorService executorService;
+    private final TransactionTemplate transactions;
+    /** Scripts beyond this many wait for their turn. */
+    private final Semaphore turns;
+    /** What this program is running or about to run, by execution. */
+    private final Map<UUID, ScriptJob> active = new ConcurrentHashMap<>();
 
     public ScriptRunner(StateRunRepository stateRunRepository, ScriptExecutionRepository scriptExecutionRepository,
                         DockerScriptExecutor dockerScriptExecutor, ScriptCompletionService scriptCompletionService,
-                        ExecutorService executorService) {
+                        ExecutorService executorService, TransactionTemplate transactions, @Value("${orka.script.parallel:4}") int parallel) {
         this.stateRunRepository = stateRunRepository;
         this.scriptExecutionRepository = scriptExecutionRepository;
         this.dockerScriptExecutor = dockerScriptExecutor;
         this.scriptCompletionService = scriptCompletionService;
         this.executorService = executorService;
+        this.transactions = transactions;
+        this.turns = new Semaphore(parallel, true);
     }
 
     public void detectAndStartScript(StateRunStartedEvent event) {
-        StateRun stateRun = stateRunRepository.findById(UUID.fromString(event.getId())).orElse(null);
-        if (stateRun == null) {
-            log.error("State run not found for event {}", event);
-            return;
-        }
-        ScriptDefinition definition = stateRun.getStateDefinition().getScriptDefinition();
-        if (definition == null) {
-            log.info("State run {} has no script [human task]", stateRun.getId());
-            return;
-        }
-        // Kafka may deliver the event twice; a script is started once per state run.
-        if (scriptExecutionRepository.existsByStateRun_Id(stateRun.getId())) {
-            log.warn("Script for state run {} was already started; ignoring the event", stateRun.getId());
-            return;
-        }
+        start(UUID.fromString(event.getId()));
+    }
 
+    /** Starts the script of a state its task is in, unless that was done already for this visit. */
+    void start(UUID stateRunId) {
+        ScriptJob job;
+        try {
+            job = transactions.execute(status -> prepare(stateRunId));
+        } catch (DataIntegrityViolationException e) {
+            log.warn("The script of state run {} is being started by someone else", stateRunId);
+            return;
+        }
+        // Only after the commit: the other thread updates the row.
+        if (job != null) {
+            active.put(job.executionId(), job);
+            executorService.submit(() -> run(job));
+        }
+    }
+
+    private ScriptJob prepare(UUID stateRunId) {
+        StateRun stateRun = stateRunRepository.findById(stateRunId).orElse(null);
+        ScriptDefinition definition = stateRun == null ? null : stateRun.getStateDefinition().getScriptDefinition();
+        if (definition == null || !isWanted(stateRun)) {
+            return null;
+        }
+        List<ScriptExecution> attempts = scriptExecutionRepository.findByStateRun_IdOrderByAttemptNumber(stateRunId);
+        // Kafka may deliver the event twice; a script is started once per visit.
+        if (attempts.stream().anyMatch(attempt -> attempt.getVisit() == null || attempt.getVisit().equals(stateRun.getEnteredAt()))) {
+            log.info("The script of state run {} was already started", stateRunId);
+            return null;
+        }
+        return attempt(stateRun, definition, attempts);
+    }
+
+    private ScriptJob attempt(StateRun stateRun, ScriptDefinition definition, List<ScriptExecution> earlier) {
+        int number = 1 + earlier.stream().mapToInt(ScriptExecution::getAttemptNumber).max().orElse(0);
         ScriptExecution execution = new ScriptExecution();
         execution.setScriptDefinition(definition);
         execution.setStateRun(stateRun);
-        execution.setAttemptNumber(1);
+        execution.setAttemptNumber(number);
+        execution.setVisit(stateRun.getEnteredAt());
         execution.setRunning(true);
         execution.setStartedAt(Instant.now());
-        execution = scriptExecutionRepository.save(execution);
-
-        ScriptJob job = new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
+        execution.setHeartbeatAt(Instant.now());
+        execution = scriptExecutionRepository.saveAndFlush(execution);
+        return new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
                 definition.getEntryCommand(), environment(definition, stateRun.getTaskRun().getWorkflowRun()),
                 stateRun.getInput(), timeout(definition.getTimeout()),
-                1, definition.getMaxRetries() == null ? 0 : definition.getMaxRetries());
-        // The other thread updates the execution row, so it must be committed first.
-        AfterCommit.run(() -> executorService.submit(() -> run(job)));
+                number, definition.getMaxRetries() == null ? 0 : definition.getMaxRetries());
+    }
+
+    /** False once the run is over or the task is somewhere else. */
+    private static boolean isWanted(StateRun stateRun) {
+        TaskRun taskRun = stateRun.getTaskRun();
+        WorkflowRunStatus status = taskRun.getWorkflowRun().getStatus();
+        return (status == WorkflowRunStatus.CREATED || status == WorkflowRunStatus.RUNNING)
+                && stateRun.getAnsweredAt() == null
+                && taskRun.getCurrentStateRun() != null && taskRun.getCurrentStateRun().getId().equals(stateRun.getId());
     }
 
     /** Runs the script, again while it fails and has retries left. Only the last outcome is reported. */
     void run(ScriptJob job) {
+        ScriptJob current = job;
         try {
-            ScriptOutcome outcome = dockerScriptExecutor.execute(job);
-            while (outcome.failed() && job.canRetry()) {
-                log.warn("Script of state run {} failed on attempt {} of {}: {}", job.stateRunId(), job.attempt(), job.maxRetries() + 1, outcome.error());
-                job = scriptCompletionService.startRetry(job, outcome);
-                outcome = dockerScriptExecutor.execute(job);
+            ScriptOutcome outcome = execute(current);
+            while (outcome.failed() && current.canRetry() && isStillWanted(current)) {
+                log.warn("Script of state run {} failed on attempt {}: {}", current.stateRunId(), current.attempt(), outcome.error());
+                active.remove(current.executionId());
+                ScriptJob next = scriptCompletionService.startRetry(current, outcome);
+                if (next == null) {
+                    return;
+                }
+                current = next;
+                active.put(current.executionId(), current);
+                outcome = execute(current);
             }
-            scriptCompletionService.complete(job, outcome);
+            scriptCompletionService.complete(current, outcome);
         } catch (Exception e) {
-            log.error("Could not store the result of script execution {} (state run {})", job.executionId(), job.stateRunId(), e);
+            log.error("Could not store the result of script execution {} (state run {})", current.executionId(), current.stateRunId(), e);
             // Report it as failed rather than leaving the task running forever.
-            scriptCompletionService.complete(job, ScriptOutcome.failure("the script's result could not be stored"));
+            scriptCompletionService.complete(current, ScriptOutcome.failure("the script's result could not be stored"));
+        } finally {
+            active.remove(current.executionId());
         }
     }
+
+    private ScriptOutcome execute(ScriptJob job) throws InterruptedException {
+        turns.acquire();
+        try {
+            return isStillWanted(job) ? dockerScriptExecutor.execute(job) : ScriptOutcome.failure("not run: the task has moved on or the run has ended");
+        } finally {
+            turns.release();
+        }
+    }
+
+    private boolean isStillWanted(ScriptJob job) {
+        return Boolean.TRUE.equals(transactions.execute(status -> stateRunRepository.findById(job.stateRunId()).map(ScriptRunner::isWanted).orElse(false)));
+    }
+
+    /** Says that the scripts are alive, stores what they have printed, and stops those that nobody waits for any more. */
+    @Scheduled(fixedDelay = 5000)
+    public void beat() {
+        active.values().forEach(job -> {
+            try {
+                transactions.executeWithoutResult(status ->
+                        scriptExecutionRepository.beat(job.executionId(), Instant.now(), job.live().stdout(), job.live().stderr()));
+                if (!isStillWanted(job)) {
+                    log.info("Stopping script execution {}: its result is no longer wanted", job.executionId());
+                    dockerScriptExecutor.stop(job.executionId());
+                }
+            } catch (RuntimeException e) {
+                log.warn("No heartbeat for script execution {}: {}", job.executionId(), e.toString());
+            }
+        });
+    }
+
+    /** Picks up scripts that were never started, and those whose program stopped while they ran. */
+    @Scheduled(initialDelay = 10_000, fixedDelay = 20_000)
+    public void recover() {
+        stateRunRepository.findUnstartedScripts(Instant.now().minusSeconds(30)).forEach(this::start);
+        for (UUID id : scriptExecutionRepository.findAbandoned(Instant.now().minus(ABANDONED_AFTER))) {
+            if (active.containsKey(id)) {
+                continue;
+            }
+            try {
+                takeOver(id);
+            } catch (RuntimeException e) {
+                log.warn("Script execution {} could not be taken over: {}", id, e.toString());
+            }
+        }
+    }
+
+    private void takeOver(UUID id) {
+        dockerScriptExecutor.stop(id);
+        ScriptJob next = transactions.execute(status -> {
+            // Only one program wins this.
+            if (scriptExecutionRepository.abandon(id, Instant.now().minus(ABANDONED_AFTER), Instant.now()) == 0) {
+                return null;
+            }
+            ScriptExecution lost = scriptExecutionRepository.findById(id).orElseThrow();
+            StateRun stateRun = lost.getStateRun();
+            Instant lastSeen = lost.getHeartbeatAt() == null ? lost.getStartedAt() : lost.getHeartbeatAt();
+            if (!isWanted(stateRun)) {
+                return null;
+            }
+            List<ScriptExecution> attempts = scriptExecutionRepository.findByStateRun_IdOrderByAttemptNumber(stateRun.getId());
+            long timesLost = attempts.stream().filter(attempt -> LOST.equals(attempt.getError())).count();
+            if (timesLost >= MAX_LOST || lastSeen.isBefore(Instant.now().minus(TOO_LATE_AFTER))) {
+                log.warn("Script execution {} was abandoned and is not run again", id);
+                scriptCompletionService.announce(stateRun.getId(), ScriptOutcome.failure(LOST));
+                return null;
+            }
+            log.warn("Script execution {} was abandoned; running the script again", id);
+            return attempt(stateRun, lost.getScriptDefinition(), attempts);
+        });
+        if (next != null) {
+            active.put(next.executionId(), next);
+            executorService.submit(() -> run(next));
+        }
+    }
+
+    static final String LOST = "Orka stopped while the script was running";
 
     static Duration timeout(Integer seconds) {
         return Duration.ofSeconds(seconds == null || seconds <= 0 ? ExecutionContract.DEFAULT_TIMEOUT_SECONDS : seconds);

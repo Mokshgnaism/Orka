@@ -82,7 +82,7 @@ class WorkflowDefinitionAssemblerTest {
                 IllegalArgumentException.class,
                 () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(request));
 
-        assertEquals("Task definition id is empty", ex.getMessage());
+        assertEquals("The start task 'missingTask' does not exist", ex.getMessage());
     }
 
     @Test
@@ -95,7 +95,7 @@ class WorkflowDefinitionAssemblerTest {
                 IllegalArgumentException.class,
                 () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(request));
 
-        assertEquals("State definition id is empty", ex.getMessage());
+        assertEquals("The start state 'missingState' does not exist in task 'task1'", ex.getMessage());
     }
 
     @Test
@@ -124,7 +124,7 @@ class WorkflowDefinitionAssemblerTest {
                 IllegalArgumentException.class,
                 () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(request));
 
-        assertEquals("Duplicated state Names", ex.getMessage());
+        assertEquals("Duplicated variable names", ex.getMessage());
     }
 
     @Test
@@ -187,5 +187,42 @@ class WorkflowDefinitionAssemblerTest {
         WorkflowDefinition result = WorkflowDefinitionAssembler.assembleWorkflowDefinition(request);
 
         assertSame(result.getTasks().get(1).getStates().getFirst(), result.getStartState());
+    }
+
+    // ---- what would only fail in the middle of a run ----
+
+    private static CreateWorkflowDefinitionRequest completedWhen(String expression, com.Orka.apiContract.generated.AtomicCondition... conditions) {
+        return TestFixtures.minimalWorkflowRequest().toBuilder().setCompletedCondition(com.Orka.apiContract.generated.Condition.newBuilder()
+                .setExpression(expression).addAllAtomicConditions(java.util.List.of(conditions))).build();
+    }
+
+    private static com.Orka.apiContract.generated.AtomicCondition in(String name, String task, String state) {
+        return com.Orka.apiContract.generated.AtomicCondition.newBuilder().setName(name).setStateIn(com.Orka.apiContract.generated.StateInCondition.newBuilder()
+                .setDestinationTaskDefinitionName(task).setRequiredStateDefinitionName(state)).build();
+    }
+
+    private static String refusal(CreateWorkflowDefinitionRequest request) {
+        return assertThrows(IllegalArgumentException.class, () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(request)).getMessage();
+    }
+
+    @Test
+    void aConditionOnAStateThatDoesNotExistIsRefused() {
+        assertTrue(refusal(completedWhen("c", in("c", "task1", "nowhere"))).contains("task1::nowhere"));
+    }
+
+    @Test
+    void anExpressionThatCannotBeEvaluatedIsRefused() {
+        var c = in("c", "task1", "startState");
+        assertDoesNotThrow(() -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(completedWhen("!(c && c) || c", c)));
+        for (String bad : new String[]{"c &&", "(c", "c)", "c c", "d", "", "&&"}) {
+            assertNotNull(refusal(completedWhen(bad, c)), bad);
+        }
+    }
+
+    @Test
+    void theDescriptionOfATaskIsKept() {
+        var request = TestFixtures.minimalWorkflowRequest().toBuilder();
+        request.getTaskDefinitionsBuilder(0).setDescription("what to do");
+        assertEquals("what to do", WorkflowDefinitionAssembler.assembleWorkflowDefinition(request.build()).getTasks().getFirst().getDescription());
     }
 }

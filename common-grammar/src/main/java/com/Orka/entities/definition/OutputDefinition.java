@@ -1,5 +1,7 @@
 package com.Orka.entities.definition;
 
+import jakarta.persistence.Column;
+
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
@@ -21,6 +23,7 @@ public class OutputDefinition {
     /**
      * JSON Schema
      */
+    @Column(columnDefinition = "text")
     private String jsonSchema;
 
 }

@@ -51,30 +51,17 @@ public class StateInputCondition
 
     @Override
     public boolean evaluate(EvaluationContext context, Repository repo) {
-        WorkflowRun workflowRun = context.getWorkflowRun();
+        StateRun stateRun = reference == null || reference.getStateDefinition() == null ? null
+                : context.stateRun(reference.getTaskDefinitionId(), reference.getStateDefinition().getId());
+        if (stateRun == null || awaitsAnswer(stateRun)) {
+            return false;
+        }
+        return JsonUtility.compare(JsonUtility.getValue(stateRun.getInput(), reference.getJsonPath()), expectedValue, operator);
+    }
 
-        WorkflowDefinition workflowDefinition = context.getWorkflowDefinition();
-
-        // we need to see that the referenced StateInputOf the workflow
-        UUID taskDefinitionId = this.reference.getTaskDefinitionId();
-        UUID stateDefinitionId = this.reference.getStateDefinition().getId();
-        String pathInsideInput = this.reference.getJsonPath();
-
-        List<TaskRun>taskRuns = workflowRun.getTaskRuns();
-        taskRuns = taskRuns.stream().filter(taskRun -> taskDefinitionId.equals(taskRun.getTaskDefinition().getId())).toList();
-        TaskRun taskRun = taskRuns.getFirst();
-
-        List<StateRun>stateRuns = taskRun.getStateRuns();
-        stateRuns = stateRuns.stream().filter(stateRun -> stateDefinitionId.equals(stateRun.getStateDefinition().getId())).toList();
-        StateRun stateRun = stateRuns.getFirst();
-        log.info("reached state Input condition for");
-        JsonNode stateInput = stateRun.getInput();
-        log.info(String.valueOf(stateInput));
-        log.info("[human] required path :" + pathInsideInput);
-        JsonNode exactVal = JsonUtility.getValue(stateInput, pathInsideInput);
-        log.info(String.valueOf(exactVal));
-
-        log.info(JsonUtility.compare(exactVal,this.expectedValue,this.operator) ? "this condition is true" : "this condition is false");
-        return JsonUtility.compare(exactVal,this.expectedValue,this.operator);
+    /** A form may be filled in beforehand. That is not an answer: the person must have been asked and have sent something. */
+    private static boolean awaitsAnswer(StateRun stateRun) {
+        return stateRun.getStateDefinition().getInternalState() == com.Orka.ENUM.typeEnums.ORKA_INTERNAL_STATE.WAITING_FOR_INPUT
+                && stateRun.getAnsweredAt() == null && stateRun.getInputProvidedAt() == null && stateRun.getExitedAt() == null;
     }
 }

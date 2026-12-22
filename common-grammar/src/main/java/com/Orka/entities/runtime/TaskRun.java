@@ -23,10 +23,10 @@ public class TaskRun {
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private WorkflowRun workflowRun;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private TaskDefinition taskDefinition;
 
     private String taskDefinitionName;
@@ -34,12 +34,12 @@ public class TaskRun {
     /**
      * Current active state.
      */
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateDefinition currentState;
 
     private String currentStateDefinitionName;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateRun currentStateRun;
 
     private Integer retryCount;

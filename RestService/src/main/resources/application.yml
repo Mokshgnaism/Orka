@@ -9,6 +9,7 @@ spring:
     init:
       mode: always # runs schema.sql
   jpa:
+    open-in-view: false
     defer-datasource-initialization: true # after Hibernate has created the tables
     hibernate:
       ddl-auto: update
@@ -35,12 +36,13 @@ spring:
           address: ${RM_ADDRESS:static://localhost:7070}
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
-    username: postgres
-    password: Mokshgna@123
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
     driver-class-name: org.postgresql.Driver
 orka:
   mail-from: ${MAIL_FROM:no-reply@orka.local}
 logging:
   level:
-    org.springframework.grpc: TRACE
-debug: true
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

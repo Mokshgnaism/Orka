@@ -1,15 +1,33 @@
 package com.Orka.service;
 
+import com.Orka.ENUM.status.WorkflowRunStatus;
 import com.Orka.docker.DockerScriptExecutor;
 import com.Orka.docker.ScriptJob;
 import com.Orka.docker.ScriptOutcome;
+import com.Orka.entities.definition.ScriptDefinition;
+import com.Orka.entities.definition.StateDefinition;
+import com.Orka.entities.runtime.ScriptExecution;
+import com.Orka.entities.runtime.StateRun;
+import com.Orka.entities.runtime.TaskRun;
+import com.Orka.entities.runtime.WorkflowRun;
+import com.Orka.repository.ScriptExecutionRepository;
+import com.Orka.repository.StateRunRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -20,17 +38,61 @@ class ScriptRunnerRetryTest {
     private static final ScriptOutcome FAILURE = ScriptOutcome.failure("boom");
     private static final ScriptOutcome SUCCESS = new ScriptOutcome(0, "", "", null, "");
 
+    /** Runs everything at once, on the calling thread. */
+    private static final class Direct extends AbstractExecutorService {
+        @Override public void execute(Runnable command) { command.run(); }
+        @Override public void shutdown() { }
+        @Override public List<Runnable> shutdownNow() { return List.of(); }
+        @Override public boolean isShutdown() { return false; }
+        @Override public boolean isTerminated() { return false; }
+        @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return true; }
+    }
+
+    private final StateRunRepository states = mock(StateRunRepository.class);
+    private final ScriptExecutionRepository executions = mock(ScriptExecutionRepository.class);
     private final DockerScriptExecutor docker = mock(DockerScriptExecutor.class);
     private final ScriptCompletionService completion = mock(ScriptCompletionService.class);
-    private final ScriptRunner runner = new ScriptRunner(null, null, docker, completion, null);
+    private final ScriptRunner runner = new ScriptRunner(states, executions, docker, completion, new Direct(), new TransactionTemplate(mock(PlatformTransactionManager.class)), 2);
+    private final WorkflowRun run = new WorkflowRun();
+    private final StateRun state = new StateRun();
+    private final List<ScriptExecution> stored = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         when(completion.startRetry(any(), any())).thenAnswer(call -> call.<ScriptJob>getArgument(0).nextAttempt(UUID.randomUUID()));
+        when(docker.execute(any())).thenReturn(SUCCESS);
+        run.setStatus(WorkflowRunStatus.RUNNING);
+        StateDefinition definition = new StateDefinition();
+        definition.setScriptDefinition(ScriptDefinition.builder().dockerImage("i").entryCommand("c").maxRetries(1).build());
+        TaskRun task = new TaskRun();
+        task.setWorkflowRun(run);
+        task.setCurrentStateRun(state);
+        state.setId(UUID.randomUUID());
+        state.setStateDefinition(definition);
+        state.setTaskRun(task);
+        state.setEnteredAt(Instant.now());
+        when(states.findById(any())).thenReturn(Optional.of(state));
+        when(executions.findByStateRun_IdOrderByAttemptNumber(any())).thenAnswer(call -> List.copyOf(stored));
+        when(executions.saveAndFlush(any())).thenAnswer(call -> {
+            ScriptExecution execution = call.getArgument(0);
+            execution.setId(UUID.randomUUID());
+            stored.add(execution);
+            return execution;
+        });
     }
 
     private static ScriptJob job(int maxRetries) {
         return new ScriptJob(UUID.randomUUID(), UUID.randomUUID(), "i", "c", Map.of(), null, Duration.ofSeconds(1), 1, maxRetries);
+    }
+
+    private ScriptExecution lost(Duration ago) {
+        ScriptExecution execution = ScriptExecution.builder().id(UUID.randomUUID()).stateRun(state).scriptDefinition(state.getStateDefinition().getScriptDefinition())
+                .attemptNumber(1).visit(state.getEnteredAt()).isRunning(true).startedAt(Instant.now().minus(ago)).build();
+        stored.add(execution);
+        when(executions.findAbandoned(any())).thenReturn(List.of(execution.getId()));
+        when(executions.findById(execution.getId())).thenReturn(Optional.of(execution));
+        when(executions.abandon(eq(execution.getId()), any(), any())).thenReturn(1);
+        return execution;
     }
 
     @Test
@@ -56,5 +118,45 @@ class ScriptRunnerRetryTest {
         verify(docker, times(1)).execute(any());
         verify(completion, never()).startRetry(any(), any());
         verify(completion).complete(any(), eq(FAILURE));
+    }
+
+    @Test
+    void theSameEventTwiceStartsTheScriptOnce() {
+        runner.start(state.getId());
+        runner.start(state.getId());
+        verify(docker, times(1)).execute(any());
+    }
+
+    @Test
+    void aStateEnteredAgainRunsItsScriptAgainWithAllItsRetries() {
+        runner.start(state.getId());
+        state.setEnteredAt(state.getEnteredAt().plusSeconds(5));
+        when(docker.execute(any())).thenReturn(FAILURE);
+        runner.start(state.getId());
+        verify(docker, times(3)).execute(any());
+        assertThat(stored).extracting(ScriptExecution::getAttemptNumber).containsExactly(1, 2);
+    }
+
+    @Test
+    void nothingRunsForARunThatIsOver() {
+        run.setStatus(WorkflowRunStatus.CANCELLED);
+        runner.start(state.getId());
+        verify(docker, never()).execute(any());
+    }
+
+    @Test
+    void aScriptWhoseProgramStoppedIsRunAgain() {
+        ScriptExecution lost = lost(Duration.ofMinutes(5));
+        runner.recover();
+        verify(docker).stop(lost.getId());
+        verify(docker).execute(argThat(job -> job.attempt() == 2));
+    }
+
+    @Test
+    void aScriptAbandonedLongAgoIsReportedAsFailedInsteadOfRunAgain() {
+        lost(Duration.ofDays(100));
+        runner.recover();
+        verify(docker, never()).execute(any());
+        verify(completion).announce(eq(state.getId()), argThat(ScriptOutcome::failed));
     }
 }

@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
 
@@ -14,6 +15,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.regex.Pattern;
 
@@ -27,8 +29,13 @@ public class DockerScriptExecutor {
 
     private final ExecutorService executorService;
 
-    public DockerScriptExecutor(ExecutorService executorService) {
+    private final String memory;
+    private final String cpus;
+
+    public DockerScriptExecutor(ExecutorService executorService, @Value("${orka.script.memory:1g}") String memory, @Value("${orka.script.cpus:1}") String cpus) {
         this.executorService = executorService;
+        this.memory = memory;
+        this.cpus = cpus;
     }
 
     public ScriptOutcome execute(ScriptJob job) {
@@ -42,13 +49,15 @@ public class DockerScriptExecutor {
             OBJECT_MAPPER.writeValue(workspace.resolve("input.json").toFile(), job.input());
             Files.writeString(workspace.resolve("command.sh"), script(job.command(), job.environment()));
 
-            String container = "orka-" + job.executionId();
+            String container = container(job.executionId());
             // The command goes in a file: passing it as an argument loses its double quotes on Windows.
-            List<String> command = List.of("docker", "run", "--rm", "--name", container,
+            List<String> command = List.of("docker", "run", "--rm", "--init", "--name", container,
+                    // One script must not be able to take the whole machine with it.
+                    "--memory", memory, "--cpus", cpus, "--pids-limit", "512", "--security-opt", "no-new-privileges",
                     "-v", workspace.toAbsolutePath() + ":" + ExecutionContract.CONTAINER_ROOT,
                     job.image(), "sh", ExecutionContract.COMMAND_FILE);
             // Killing the docker client leaves the container running, so stop the container itself.
-            ProcessRunner.Result result = ProcessRunner.run(command, job.timeout(), () -> kill(container), executorService);
+            ProcessRunner.Result result = ProcessRunner.run(command, job.timeout(), () -> kill(container), executorService, job.live());
             return outcome(result, workspace.resolve("output.json"), job.timeout());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -89,6 +98,15 @@ public class DockerScriptExecutor {
             script.append("export ").append(name).append("='").append(value.replace("'", "'\\''")).append("'\n");
         });
         return script.append(command == null ? "" : command.replace("\r\n", "\n")).append('\n').toString();
+    }
+
+    private static String container(UUID executionId) {
+        return "orka-" + executionId;
+    }
+
+    /** Stops the container of an attempt, when there is one. */
+    public void stop(UUID executionId) {
+        kill(container(executionId));
     }
 
     private void kill(String container) {

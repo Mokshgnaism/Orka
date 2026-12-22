@@ -25,4 +25,8 @@ public class DefinitionManagerClient {
     public GetAllWorkflowDefinitionsResponse getAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest request){
         return stub.getAllWorkflowDefinitions(request);
     }
+
+    public com.Orka.apiContract.generated.WorkflowDefinitionDTO updateSettings(com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest request){
+        return stub.updateWorkflowSettings(request);
+    }
 }

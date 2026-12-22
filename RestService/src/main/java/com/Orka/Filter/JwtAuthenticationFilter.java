@@ -34,7 +34,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if(cookies == null){
             filterChain.doFilter(request,response);
-            log.info("Cookies not found");
             return;
         }
         if ("OPTIONS".equalsIgnoreCase(request.getMethod())) {
@@ -59,7 +58,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     );
                     SecurityContextHolder.getContext().setAuthentication(auth);
                 } catch (Exception e) {
-                    log.error("fake jwt detected");
+                    log.debug("Ignoring a token that is expired or not ours");
                 }
                 break;
             }

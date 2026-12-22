@@ -39,7 +39,8 @@ class TaskRunServiceTest {
     private final StateRunRepository stateRunRepository = mock(StateRunRepository.class);
     private final TaskRunEventPublisher publisher = mock(TaskRunEventPublisher.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
-    private final TaskRunService service = new TaskRunService(taskRunRepository, stateRunRepository, publisher, authorization);
+    private final TaskRunService service = new TaskRunService(taskRunRepository, stateRunRepository, publisher, authorization,
+            mock(com.Orka.repository.WorkflowRunRepository.class), mock(com.Orka.repository.RunEventRepository.class));
 
     private TaskRun taskRun;
     private WorkflowRun run;
@@ -73,6 +74,7 @@ class TaskRunServiceTest {
         taskRun.setWorkflowRun(run);
         taskRun.setTaskDefinition(taskDefinition);
         taskRun.setCurrentStateRun(stateRun);
+        stateRun.setTaskRun(taskRun);
         taskRun.setAuthorizations(new ArrayList<>(List.of(
                 new com.Orka.entities.authorization.TaskRunAuthorization(UUID.randomUUID(), taskRun, "dave", TASK_RUN_AUTH_ROLE.VIEWER),
                 new com.Orka.entities.authorization.TaskRunAuthorization(UUID.randomUUID(), taskRun, "legacy", null))));
@@ -309,5 +311,27 @@ class TaskRunServiceTest {
         assertThat(service.toTaskRunDTO(taskRun, "eve").getWaitingForYou()).isFalse();
         run.setStatus(com.Orka.ENUM.status.WorkflowRunStatus.FAILED);
         assertThat(service.toTaskRunDTO(taskRun, "dave").getWaitingForYou()).isFalse();
+    }
+
+    @Test
+    void whoeverAnswersSecondIsToldSoAndChangesNothing() {
+        service.provideInput(input(taskRun.getId().toString()).toBuilder().setPath("$").setInputVal(Value.newBuilder().setStructValue(Struct.newBuilder()
+                .putFields("approval", Value.newBuilder().setStringValue("first").build()))).build());
+
+        ProvideInputResponse second = service.provideInput(input(taskRun.getId().toString()));
+
+        assertThat(second.getHttpResponse().getStatusCode()).isEqualTo(409);
+        assertThat(taskRun.getCurrentStateRun().getInput().get("approval").asText()).isEqualTo("first");
+        verify(publisher, times(1)).publish_input_provided_event(any(), any());
+    }
+
+    @Test
+    void someoneAskedAgainStartsFromTheirLastAnswer() {
+        StateRun state = taskRun.getCurrentStateRun();
+        state.setInput(JsonNodeFactory.instance.objectNode().put("fresh", 2));
+        state.setPreviousInput(JsonNodeFactory.instance.objectNode().put("text", "old").put("fresh", 1));
+        Struct shown = service.getTaskRunById(taskRun.getId().toString(), "dave").getCurrentStateRun().getInputValue().getStructValue();
+        assertThat(shown.getFieldsOrThrow("text").getStringValue()).isEqualTo("old");
+        assertThat(shown.getFieldsOrThrow("fresh").getNumberValue()).isEqualTo(2);
     }
 }

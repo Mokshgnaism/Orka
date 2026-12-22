@@ -27,7 +27,7 @@ public class StateDefinition {
     private Integer priority;
 
 
-    @ManyToOne(fetch = FetchType.LAZY , cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private TaskDefinition taskDefinition;
 
     @Enumerated(EnumType.STRING)

@@ -28,8 +28,7 @@ public final class StateInputReference extends DataReference {
 
     private String stateDefinitionName;
 
-    @ManyToOne(fetch = FetchType.LAZY,
-    cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateDefinition stateDefinition;
 
     /**
@@ -47,7 +46,9 @@ public final class StateInputReference extends DataReference {
             throw new RuntimeException("No task definition found with id " + taskDefinitionId);
         }
         TaskRun taskRun = taskRunOptional.get();
-        StateRun stateRun = taskRun.getStateRuns().stream().filter(sr->stateDefinitionName.equals(sr.getStateDefinition().getName())).findFirst().get();
+        StateRun stateRun = taskRun.getStateRuns().stream().filter(sr->stateDefinitionName.equals(sr.getStateDefinition().getName())).findFirst().orElse(null);
+        if(stateRun == null)
+            return null;
         JsonNode input = stateRun.getInput();
         return JsonUtility.getValue(input,jsonPath);
     }

@@ -35,6 +35,9 @@ public class WorkflowRun {
     /** Username of the person who started the run. */
     private String startedBy;
 
+    /** Started by its schedule rather than by hand. Null in older runs. */
+    private Boolean scheduled;
+
     private Instant completedAt;
 
     /** Why the run ended, when that is not simply its completed or failed condition. */

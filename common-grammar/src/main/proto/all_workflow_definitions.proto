@@ -20,6 +20,18 @@ message WorkflowDefinitionDTO{
   // it can be opened in the builder
   bool openable=12;
   repeated string task_names=13;
+  string description=14;
+  // nobody can start a paused workflow
+  bool paused=15;
+  // five fields as in crontab; empty when there is no schedule
+  string cron=16;
+  string zone=17;
+  string next_run_at=18;
+  // why the last scheduled run could not be started
+  string schedule_problem=19;
+  // the asking user may pause and schedule it
+  bool manageable=20;
+  bool startable=21;
 }
 message GetAllWorkflowDefinitionsResponse{
   repeated WorkflowDefinitionDTO workflowDefinitions = 1;
@@ -32,6 +44,15 @@ message GetWorkflowDefinitionResponse{
   WorkflowDefinitionDTO definition=1;
   // the submitted definition as JSON; empty for definitions created before it was kept
   string source=2;
+}
+// Pause and schedule belong to all versions of a workflow. What is not set stays as it is.
+message UpdateWorkflowSettingsRequest{
+  string id=1;
+  string username=2;
+  optional bool paused=3;
+  // empty to remove the schedule
+  optional string cron=4;
+  string zone=5;
 }
 message GetAllWorkflowDefinitionsRequest{
   string username=1;

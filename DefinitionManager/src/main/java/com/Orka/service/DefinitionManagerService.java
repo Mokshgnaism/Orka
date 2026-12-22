@@ -14,6 +14,10 @@ import com.Orka.authorization.ResourceRef;
 import com.Orka.authorization.ResourceType;
 import com.Orka.entities.definition.WorkflowDefinition;
 import com.Orka.publisher.KafkaPublisher;
+import com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest;
+import com.Orka.entities.definition.WorkflowSettings;
+import com.Orka.repository.WorkflowSettingsRepository;
+import com.Orka.util.CronSchedule;
 import com.Orka.repository.WorkflowDefinitionRepository;
 import com.Orka.util.AfterCommit;
 import io.grpc.Status;
@@ -33,10 +37,13 @@ public class DefinitionManagerService {
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
     private final KafkaPublisher kafkaPublisher;
     private final AuthorizationService authorizationService;
+    private final WorkflowSettingsRepository settings;
 
     public DefinitionManagerService(WorkflowDefinitionRepository workflowDefinitionRepository,
                                     KafkaPublisher kafkaPublisher,
-                                    AuthorizationService authorizationService) {
+                                    AuthorizationService authorizationService,
+                                    WorkflowSettingsRepository settings) {
+        this.settings = settings;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
         this.kafkaPublisher = kafkaPublisher;
         this.authorizationService = authorizationService;
@@ -120,6 +127,39 @@ public class DefinitionManagerService {
                 .build();
     }
 
+    /** Pauses a workflow or gives it a schedule. Scheduled runs are started in the name of whoever set the schedule. */
+    public WorkflowDefinitionDTO updateSettings(UpdateWorkflowSettingsRequest request) {
+        WorkflowDefinition definition;
+        try {
+            UUID id = UUID.fromString(request.getId());
+            authorizationService.require(request.getUsername(), Action.MANAGE_ACCESS, ResourceRef.workflowDefinition(id));
+            definition = workflowDefinitionRepository.findById(id).orElseThrow();
+        } catch (AuthorizationException e) {
+            throw (e.statusCode() == 403 ? Status.PERMISSION_DENIED : Status.NOT_FOUND).withDescription(e.getMessage()).asRuntimeException();
+        } catch (IllegalArgumentException | java.util.NoSuchElementException e) {
+            throw Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException();
+        }
+        WorkflowSettings entry = settings.findByCreatorNameAndName(definition.getCreatorName(), definition.getName())
+                .orElseGet(() -> new WorkflowSettings(definition.getCreatorName(), definition.getName()));
+        if (request.hasCron()) {
+            entry.setCron(request.getCron().isBlank() ? null : request.getCron().trim());
+            entry.setZone(request.getZone().isBlank() ? "UTC" : request.getZone());
+            entry.setScheduledBy(request.getUsername());
+            entry.setProblem(null);
+        }
+        if (request.hasPaused()) {
+            entry.setPaused(request.getPaused());
+        }
+        try {
+            // Counted from now, also after a pause: what was missed on purpose is not made up for.
+            entry.setNextRunAt(entry.getCron() == null ? null : CronSchedule.next(entry.getCron(), entry.getZone(), Instant.now()));
+        } catch (IllegalArgumentException e) {
+            throw Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException();
+        }
+        settings.save(entry);
+        return convertToDTO(definition, request.getUsername());
+    }
+
     WorkflowDefinitionDTO convertToDTO(WorkflowDefinition workflowDefinition, String username) {
         WorkflowDefinitionDTO.Builder builder = WorkflowDefinitionDTO.newBuilder()
                 .setId(workflowDefinition.getId().toString())
@@ -145,7 +185,15 @@ public class DefinitionManagerService {
                 builder.setStartTaskName(Objects.toString(startState.getTaskDefinition().getName(), ""));
             }
         }
-        if (authorizationService.can(username, Action.MANAGE_ACCESS, ResourceRef.workflowDefinition(workflowDefinition.getId()))) {
+        builder.setDescription(Objects.toString(workflowDefinition.getDescription(), ""));
+        settings.findByCreatorNameAndName(workflowDefinition.getCreatorName(), workflowDefinition.getName()).ifPresent(entry -> builder
+                .setPaused(entry.isPaused())
+                .setCron(Objects.toString(entry.getCron(), "")).setZone(Objects.toString(entry.getZone(), ""))
+                .setNextRunAt(entry.isPaused() ? "" : Objects.toString(entry.getNextRunAt(), ""))
+                .setScheduleProblem(Objects.toString(entry.getProblem(), "")));
+        var allowed = authorizationService.actions(username, ResourceRef.workflowDefinition(workflowDefinition.getId()));
+        builder.setStartable(allowed.contains(Action.START_RUN)).setManageable(allowed.contains(Action.MANAGE_ACCESS));
+        if (allowed.contains(Action.MANAGE_ACCESS)) {
             builder.addAllAuthorizations(AuthorizationDtoMapper.workflowDefinitionGrants(workflowDefinition));
         }
         return builder.build();

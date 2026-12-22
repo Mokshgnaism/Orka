@@ -1,0 +1,44 @@
+package com.Orka.service;
+
+import com.Orka.repository.WorkflowRunRepository;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.NoSuchElementException;
+import java.util.UUID;
+
+/**
+ * Runs move when a message arrives, and a message can get lost: Kafka may be down at the wrong moment. So every run
+ * that is not over is looked at again from time to time. For a run with nothing to do that changes nothing.
+ */
+@Slf4j
+@Service
+public class RunSweeper {
+    private final WorkflowRunRepository workflowRuns;
+    private final WorkflowRunEngine engine;
+
+    public RunSweeper(WorkflowRunRepository workflowRuns, WorkflowRunEngine engine) {
+        this.workflowRuns = workflowRuns;
+        this.engine = engine;
+    }
+
+    @Scheduled(initialDelayString = "${orka.sweep-ms:60000}", fixedDelayString = "${orka.sweep-ms:60000}")
+    public void sweep() {
+        // Newer ones are left to their messages, which are probably still on their way.
+        for (UUID id : workflowRuns.findOpen(Instant.now().minus(Duration.ofSeconds(20)))) {
+            try {
+                engine.recover(id);
+            } catch (IllegalArgumentException | IllegalStateException | NoSuchElementException e) {
+                // The run itself is broken, so it would fail the same way every time.
+                log.warn("Workflow run {} cannot go on: {}", id, e.toString());
+                engine.giveUp(id, e.getMessage());
+            } catch (RuntimeException e) {
+                // For example the database was busy. One run must not keep the others from being looked at.
+                log.warn("Workflow run {} could not be looked at: {}", id, e.toString());
+            }
+        }
+    }
+}

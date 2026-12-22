@@ -34,25 +34,9 @@ public class StateInCondition
 
             Repository taskRunRepository
     ) {
-        WorkflowRun workflowRun = context.getWorkflowRun();
-
-
-        WorkflowDefinition workflowDefinition = context.getWorkflowDefinition();
-
-        // all the task Runs inside the workflow run
-        List<TaskRun> taskRuns = workflowRun.getTaskRuns();
-
-        // out of all the task runs inside the workflow run we need to get the task run which we actually need
-        List<TaskRun>temp = taskRuns.stream().filter(tr -> tr.getTaskDefinitionName().equals(this.taskDefinitionName)).toList();
-        TaskRun taskRun = temp.getFirst();
-
-
-        String currentStateDefinitionName= taskRun.getCurrentStateDefinitionName();
-        if(currentStateDefinitionName==null){
-            return false;
-        }
-
-        return currentStateDefinitionName.equals(stateDefinitionName);
+        return context.getWorkflowRun().getTaskRuns().stream()
+                .filter(taskRun -> taskRun.getTaskDefinitionName().equals(taskDefinitionName))
+                .anyMatch(taskRun -> stateDefinitionName != null && stateDefinitionName.equals(taskRun.getCurrentStateDefinitionName()));
     }
 
 }

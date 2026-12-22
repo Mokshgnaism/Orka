@@ -7,6 +7,7 @@ import org.springframework.kafka.annotation.EnableKafka;
 
 @SpringBootApplication
 @EnableKafka
+@org.springframework.scheduling.annotation.EnableScheduling
 @EntityScan(basePackages = "com.Orka")
 public class ScriptExecutorApplication {
     public static void main(String[] args) {

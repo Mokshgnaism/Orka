@@ -20,6 +20,7 @@ public class InputDefinition {
     /**
      * JSON Schema
      */
+    @Column(columnDefinition = "text")
     private String jsonSchema;
 
     /**

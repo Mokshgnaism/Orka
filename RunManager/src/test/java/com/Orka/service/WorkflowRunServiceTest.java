@@ -34,7 +34,9 @@ class WorkflowRunServiceTest {
     private final TaskRunService taskRunService = mock(TaskRunService.class);
     private final WorkflowEventPublisher publisher = mock(WorkflowEventPublisher.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
-    private final WorkflowRunService service = new WorkflowRunService(definitions, runs, taskRunService, publisher, authorization);
+    private final com.Orka.repository.WorkflowSettingsRepository settings = mock(com.Orka.repository.WorkflowSettingsRepository.class);
+    private final WorkflowRunService service = new WorkflowRunService(definitions, runs, taskRunService, publisher, authorization,
+            settings, mock(com.Orka.repository.RunEventRepository.class));
 
     private WorkflowDefinition definition;
 
@@ -182,5 +184,32 @@ class WorkflowRunServiceTest {
         run.setAuthorizations(new ArrayList<>(List.of(com.Orka.entities.authorization.WorkflowRunAuthorization.builder()
                 .username("bob").authRole(WORKFLOW_RUN_AUTH_ROLE.MANAGER).workflowRun(run).build())));
         return run;
+    }
+
+    @Test
+    void aPausedWorkflowCannotBeStarted() {
+        definition.setCreatorName("ann");
+        com.Orka.entities.definition.WorkflowSettings paused = new com.Orka.entities.definition.WorkflowSettings("ann", "approval");
+        paused.setPaused(true);
+        when(settings.findByCreatorNameAndName("ann", "approval")).thenReturn(Optional.of(paused));
+
+        assertThat(service.startWorkflowRun(start(definition.getId().toString(), null)).getHttpResponse().getStatusCode()).isEqualTo(409);
+        verify(runs, never()).save(any());
+    }
+
+    @Test
+    void aRunCanBeStartedWithOtherValuesForItsVariables() {
+        com.Orka.internal.VariableDefinition limit = com.Orka.internal.VariableDefinition.builder().name("limit").type(com.Orka.ENUM.typeEnums.VariableType.INTEGER)
+                .defaultValue(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.numberNode(5)).build();
+        definition.setVariableDefinitions(new ArrayList<>(List.of(limit)));
+        StartWorkflowRunRequest request = start(definition.getId().toString(), null);
+
+        var ten = com.google.protobuf.Value.newBuilder().setNumberValue(10).build();
+        assertThat(service.startWorkflowRun(request.toBuilder().putVariables("limit", ten).build()).getHttpResponse().getStatusCode()).isEqualTo(200);
+        verify(runs).save(argThat(run -> run.getVariables().getFirst().getValue().asInt() == 10));
+
+        var text = com.google.protobuf.Value.newBuilder().setStringValue("ten").build();
+        assertThat(service.startWorkflowRun(request.toBuilder().putVariables("limit", text).build()).getHttpResponse().getStatusCode()).isEqualTo(400);
+        assertThat(service.startWorkflowRun(request.toBuilder().putVariables("nope", ten).build()).getError()).contains("nope");
     }
 }

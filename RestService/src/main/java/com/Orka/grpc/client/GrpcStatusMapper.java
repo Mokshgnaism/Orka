@@ -13,6 +13,8 @@ public final class GrpcStatusMapper {
             case NOT_FOUND -> 404;
             case PERMISSION_DENIED -> 403;
             case UNAUTHENTICATED -> 401;
+            case FAILED_PRECONDITION, ABORTED -> 409;
+            case UNAVAILABLE, DEADLINE_EXCEEDED -> 503;
             default -> 500;
         };
     }

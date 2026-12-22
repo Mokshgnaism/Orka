@@ -36,6 +36,20 @@ public class DefinitionMangerController
     }
 
     @Override
+    public void updateWorkflowSettings(com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest request, StreamObserver<com.Orka.apiContract.generated.WorkflowDefinitionDTO> responseObserver) {
+        try {
+            var response = definitionManagerService.updateSettings(request);
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+        } catch (Exception e) {
+            log.error("updateWorkflowSettings failed", e);
+            responseObserver.onError(Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+        }
+    }
+
+    @Override
     public void getWorkflowDefinition(GetWorkflowDefinitionRequest request, StreamObserver<GetWorkflowDefinitionResponse> responseObserver) {
         try {
             GetWorkflowDefinitionResponse response = definitionManagerService.getWorkflowDefinition(request);

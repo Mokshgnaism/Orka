@@ -89,15 +89,19 @@ public class PersonalNotifications {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void runFinished(UUID workflowRunId) {
         WorkflowRun run = workflowRuns.findById(workflowRunId).orElse(null);
-        if (run == null || run.getStatus() != WorkflowRunStatus.COMPLETED && run.getStatus() != WorkflowRunStatus.FAILED) {
+        if (run == null || run.getStatus() == WorkflowRunStatus.CREATED || run.getStatus() == WorkflowRunStatus.RUNNING) {
             return;
         }
         boolean failed = run.getStatus() == WorkflowRunStatus.FAILED;
         run.getTaskRuns().forEach(taskRun -> taskAnswered(taskRun.getId()));
+        if (run.getStatus() == WorkflowRunStatus.CANCELLED) {
+            return; // someone's own doing, so no news
+        }
         for (String username : authorization.usersWith(Action.MANAGE_ACCESS, ResourceRef.workflowRun(workflowRunId))) {
             StoredNotification notification = new StoredNotification();
             notification.setKind(failed ? StoredNotification.RUN_FAILED : StoredNotification.RUN_COMPLETED);
-            notification.setAbout("finished:" + workflowRunId);
+            // A failed run can be retried and end once more.
+            notification.setAbout("finished:" + workflowRunId + (run.getCompletedAt() == null ? "" : ":" + run.getCompletedAt()));
             notification.setTitle(name(run) + (failed ? " stopped before its end" : " is complete"));
             notification.setMessage(!failed ? null : run.getStatusReason() != null ? run.getStatusReason() : "It reached the point where it counts as failed.");
             notification.setLink("/runs/" + workflowRunId);

@@ -8,12 +8,19 @@ import com.Orka.ENUM.status.WorkflowRunStatus;
 import com.Orka.entities.condition.EvaluationContext;
 import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.publisher.StateRunEventPublisher;
+import com.Orka.entities.runtime.RunEvent;
+import com.Orka.repository.RunEventRepository;
+import com.Orka.repository.ScriptExecutionRepository;
+import com.Orka.entities.runtime.ScriptExecution;
+import com.Orka.entities.runtime.StateRun;
 import com.Orka.repository.WorkflowRunRepository;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 @Service
@@ -24,8 +31,12 @@ public class WorkflowRunEngine {
     private final TaskRunEngine taskRunEngine;
     private final StateRunEngine stateRunEngine;
     private final StateRunEventPublisher eventPublisher;
+    private final RunEventRepository events;
+    private final ScriptExecutionRepository scripts;
 
-    public WorkflowRunEngine(WorkflowRunRepository workflowRunRepository, TaskRunEngine taskRunEngine, StateRunEngine stateRunEngine, StateRunEventPublisher eventPublisher) {
+    public WorkflowRunEngine(WorkflowRunRepository workflowRunRepository, TaskRunEngine taskRunEngine, StateRunEngine stateRunEngine, StateRunEventPublisher eventPublisher, RunEventRepository events, ScriptExecutionRepository scripts) {
+        this.events = events;
+        this.scripts = scripts;
         this.workflowRunRepository = workflowRunRepository;
         this.taskRunEngine = taskRunEngine;
         this.stateRunEngine = stateRunEngine;
@@ -70,18 +81,61 @@ public class WorkflowRunEngine {
     }
 
     /** A state's script finished; its output is already stored on the state run. */
-    public void scriptCompleted(UUID workflowRunId, UUID stateRunId, boolean failed){
+    public void scriptCompleted(UUID workflowRunId, UUID stateRunId, String error){
+        boolean failed = error != null;
         workflowRunRepository.findByIdForUpdate(workflowRunId).ifPresent(workflowRun ->
                 workflowRun.getTaskRuns().stream()
                         .flatMap(taskRun -> taskRun.getStateRuns().stream())
                         .filter(stateRun -> stateRunId.equals(stateRun.getId()))
                         .findFirst()
+                        // Delivered twice, or for a visit that is over: the result has been dealt with.
+                        .filter(stateRun -> stateRun.getAnsweredAt() == null && stateRun.getEnteredAt() != null)
                         .ifPresent(stateRun -> {
                             stateRun.setAnsweredAt(Instant.now());
+                            events.save(RunEvent.of(failed ? RunEvent.Kind.SCRIPT_FAILED : RunEvent.Kind.SCRIPT_FINISHED, stateRun, null, error));
                             if(failed)
                                 taskRunEngine.markScriptFailed(stateRun);
                         }));
         advanceWorkflow(workflowRunId, false);
+    }
+
+    /** Catches up with whatever a lost message left undone. */
+    public void recover(UUID workflowRunId){
+        WorkflowRun workflowRun = workflowRunRepository.findByIdForUpdate(workflowRunId).orElse(null);
+        if(workflowRun == null || workflowRun.getStatus() == null || workflowRun.getTaskRuns() == null)
+            return;
+        Instant settled = Instant.now().minusSeconds(20);
+        workflowRun.getTaskRuns().stream()
+                .map(TaskRun::getCurrentStateRun)
+                .filter(current -> current != null && current.getStateDefinition().getScriptDefinition() != null && TaskRunEngine.isPending(current))
+                .toList() // what follows changes these tasks
+                .forEach(current -> lastAttempt(current)
+                        .filter(attempt -> !attempt.isRunning() && attempt.getCompletedAt() != null && attempt.getCompletedAt().isBefore(settled))
+                        .ifPresent(attempt -> {
+                            log.warn("The result of the script of state run {} never arrived; taking it from the database", current.getId());
+                            scriptCompleted(workflowRunId, current.getId(), errorOf(attempt, current));
+                        }));
+        advanceWorkflow(workflowRunId, true);
+    }
+
+    /** Ends a run that cannot be worked on at all, for example because its definition refers to something that does not exist. */
+    public void giveUp(UUID workflowRunId, String why){
+        workflowRunRepository.findByIdForUpdate(workflowRunId)
+                .filter(run -> run.getStatus() == WorkflowRunStatus.CREATED || run.getStatus() == WorkflowRunStatus.RUNNING)
+                .ifPresent(run -> finish(run, WorkflowRunStatus.FAILED, "Orka cannot go on with this run: " + why + "."));
+    }
+
+    private Optional<ScriptExecution> lastAttempt(StateRun stateRun){
+        List<ScriptExecution> attempts = scripts.findByStateRun_IdOrderByAttemptNumber(stateRun.getId()).stream()
+                .filter(attempt -> attempt.getVisit() == null || attempt.getVisit().equals(stateRun.getEnteredAt())).toList();
+        return attempts.isEmpty() ? Optional.empty() : Optional.of(attempts.getLast());
+    }
+
+    private static String errorOf(ScriptExecution attempt, StateRun stateRun){
+        if(attempt.getError() != null)
+            return attempt.getError().isBlank() ? null : attempt.getError();
+        // Attempts from before errors were stored.
+        return Integer.valueOf(0).equals(attempt.getExitCode()) && stateRun.getOutput() != null ? null : "the script failed";
     }
 
     /**
@@ -108,6 +162,7 @@ public class WorkflowRunEngine {
         workflowRun.setStatus(status);
         workflowRun.setStatusReason(reason);
         workflowRun.setCompletedAt(Instant.now());
+        events.save(RunEvent.of(status == WorkflowRunStatus.COMPLETED ? RunEvent.Kind.COMPLETED : reason != null ? RunEvent.Kind.STOPPED : RunEvent.Kind.FAILED, workflowRun, null, reason));
         eventPublisher.publishWorkflowFinished(workflowRun.getId());
     }
 
