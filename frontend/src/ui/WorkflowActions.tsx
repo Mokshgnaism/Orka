@@ -33,11 +33,12 @@ export function PauseSwitch({ definition, onChanged }: { definition: Definition;
   );
 }
 
-export function StartDialog({ definition, onClose }: { definition: Definition; onClose: () => void }) {
+/** `like` fills it in as an earlier run was started. */
+export function StartDialog({ definition, onClose, like }: { definition: Definition; onClose: () => void; like?: { people: Record<string, string[]>; variables: Record<string, Json> } }) {
   const me = useSession((s) => s.user)!.username;
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [people, setPeople] = useState<Record<string, string>>(() => Object.fromEntries(definition.tasks.map((task) => [task, me])));
+  const [people, setPeople] = useState<Record<string, string>>(() => Object.fromEntries(definition.tasks.map((task) => [task, like?.people[task]?.join(', ') ?? me])));
   const variables = useLive(async () => (definition.openable ? openSource(await definitionSource(definition.id)).variables : []), definition.id, 3_600_000).data ?? [];
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -58,7 +59,7 @@ export function StartDialog({ definition, onClose }: { definition: Definition; o
         {definition.tasks.map((task) => <PeopleInput key={task} label={task} value={people[task] ?? ''} onChange={(text) => setPeople({ ...people, [task]: text })} />)}
         {variables.length > 0 && (
           <fieldset className="space-y-3 border-t border-line pt-3"><legend className="sr-only">Variables</legend><p className="font-semibold">Variables</p>
-            {variables.map((v) => <Labelled key={v.id} label={v.name}>{v.type === 'BOOLEAN'
+            {variables.map((v) => ({ ...v, defaultValue: like?.variables[v.name] ?? v.defaultValue })).map((v) => <Labelled key={v.id} label={v.name}>{v.type === 'BOOLEAN'
               ? <select className="field" name={`var:${v.name}`} defaultValue={String(v.defaultValue)}><option value="true">Yes</option><option value="false">No</option></select>
               : <input className="field" name={`var:${v.name}`} type={v.type === 'INTEGER' ? 'number' : 'text'} step={1} defaultValue={v.type === 'JSON' ? JSON.stringify(v.defaultValue) : v.defaultValue === null ? '' : String(v.defaultValue)} />}</Labelled>)}
           </fieldset>

@@ -281,3 +281,13 @@ for (const theme of ['light', 'dark']) {
     expect([...new Set(found)]).toEqual([]);
   });
 }
+
+test('a run is started again as it was', async ({ page }) => {
+  const sent = await fakeOrka(page, { ...FULL, '/api/run/startWorkflow': { id: 'r1' }, '/api/run/workflow/r2': { workflowRun: RUNS[1], taskRuns: [{ taskRun: { ...HALTED, assignees: ['bob', 'carol'] }, currentStateRun: STATE }], events: EVENTS } });
+  await page.goto('/runs/r2');
+  await page.getByRole('button', { name: 'Start again' }).click();
+  await expect(page.getByRole('dialog').getByLabel('Approval').first()).toHaveValue('bob, carol');
+  await page.getByRole('dialog').getByRole('button', { name: 'Start' }).click();
+  await expect(page).toHaveURL(/\/runs\/r1/);
+  expect(sent.at(-1)!.body.taskRunAuthorization[0].taskRunAuthorizations.map((a: any) => a.username)).toEqual(['bob', 'carol']);
+});

@@ -1,3 +1,4 @@
+import { copy, paste } from '../src/model/clipboard';
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { atomKey, evaluate, parse, print, type Atom, type Expr, type Group } from '../src/model/condition';
@@ -325,5 +326,33 @@ describe('a drawing kept with its definition', () => {
     const opened = openSource(JSON.stringify(other));
     expect(opened.name).toBe('Something else');
     expect(opened.tasks[0].pos).not.toEqual({ x: 777, y: 55 });
+  });
+});
+
+describe('copying', () => {
+  const names = (doc: Doc) => doc.tasks.map((t) => `${t.name}: ${doc.states.filter((s) => s.task === t.id).map((s) => s.name).join(', ')}`);
+
+  it('a task comes with everything in it, wired the same, and the result can be published', () => {
+    const doc = approvalExample();
+    const order = doc.tasks.find((t) => t.name === 'Order')!;
+    const { doc: twice, ids } = paste(doc, copy(doc, [order.id]));
+    expect(names(twice)).toEqual([...names(doc), names(doc)[1].replace('Order:', 'Order 2:')]);
+    expect(ids).toHaveLength(1);
+    const inside = new Set(twice.states.filter((s) => s.task === ids[0]).map((s) => s.id));
+    const within = (d: Doc, set: Set<string>) => d.wires.filter((w) => set.has(w.from) && set.has(w.to)).length;
+    expect(within(twice, inside)).toBe(within(doc, new Set(doc.states.filter((s) => s.task === order.id).map((s) => s.id))));
+    expect(validate(twice).filter((p) => p.level === 'error')).toEqual([]);
+    expect(() => toDefinition(twice)).not.toThrow();
+    expect(new Set([...twice.tasks, ...twice.states, ...twice.gates, ...twice.wires].map((x) => x.id)).size).toBe(twice.tasks.length + twice.states.length + twice.gates.length + twice.wires.length);
+  });
+
+  it('a state pasted into another workflow gets a task, and loses data that is not there', () => {
+    const doc = approvalExample();
+    const state = { ...doc.states[1], mappings: [{ to: '$.a', from: { kind: 'input' as const, state: doc.states[0].id, path: '$.approved' } }, { to: '$.b', from: { kind: 'constant' as const, value: 1 } }] };
+    const from = { ...doc, states: doc.states.map((s) => (s.id === state.id ? state : s)) };
+    const { doc: other } = paste(emptyDoc(), copy(from, [state.id]));
+    expect(other.tasks).toHaveLength(1);
+    expect(other.states[0].mappings.map((m) => m.to)).toEqual(['$.b']);
+    expect(other.start).toBe(other.states[0].id);
   });
 });

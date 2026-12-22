@@ -1,4 +1,4 @@
-import { Flag, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Flag, Plus, Trash2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Atom } from '../model/condition';
 import { incoming, nodeType, uniqueName } from '../model/graph';
@@ -27,6 +27,7 @@ export function Panel() {
         <h2 className="text-base font-semibold">{title}</h2>
         {selection.length > 0 && (
           <span className="ml-auto flex">
+            {!fixed && !wire && <button type="button" className="btn p-1.5" aria-label="Duplicate" title="Duplicate (Ctrl+D). Ctrl+C and Ctrl+V also work, between workflows too" onClick={() => useStore.getState().duplicate()}><Copy size={16} /></button>}
             {!fixed && <button type="button" className="btn p-1.5" aria-label="Delete" title="Delete" onClick={() => removeSelected()}><Trash2 size={16} /></button>}
             <button type="button" className="btn p-1.5" aria-label="Close" title="Close" onClick={() => select([])}><X size={16} /></button>
           </span>

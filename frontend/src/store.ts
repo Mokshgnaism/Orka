@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { connect, connectProblem, defaultCheck, needsJoin, nodeType, remove } from './model/graph';
+import { copy, isEmpty, paste, type Piece } from './model/clipboard';
 import { propertiesOf } from './model/schema';
 import { emptyDoc, type Doc, type Json, type WireKind } from './model/types';
 import { approvalExample } from './examples';
@@ -9,6 +10,7 @@ import { deleteDraft, saveDraft } from './api';
 const DRAFT = 'orka.draft.v2';
 const OLD_DRAFT = 'orka.draft.v1';
 const THEME = 'orka.theme';
+const CLIPBOARD = 'orka.clipboard';
 
 /** The question asked after drawing a wire: what does it check, and does it combine with the one already there? */
 export interface WireMenu { from: string; to: string; x: number; y: number; step: 'kind' | 'join'; kind: WireKind | null }
@@ -38,6 +40,10 @@ interface Store {
   forget(): void;
   select(ids: string[]): void;
   removeSelected(ids?: string[]): void;
+  /** Kept in the browser, so that it can be pasted into another workflow. False when nothing that can be copied is selected. */
+  copy(): boolean;
+  paste(piece?: Piece): void;
+  duplicate(): void;
   setWireMode(mode: WireKind | 'ask'): void;
   drawWire(from: string, to: string, x: number, y: number): void;
   chooseKind(kind: WireKind): void;
@@ -120,6 +126,7 @@ export const useStore = create<Store>()((set, get) => {
       clearTimeout(timer);
       unsaved = null;
       localStorage.removeItem(DRAFT);
+      localStorage.removeItem(CLIPBOARD);
       set({ doc: approvalExample(), draft: crypto.randomUUID(), past: [], future: [], selection: [], saved: 'saved' });
       clearTimeout(timer);
       unsaved = null;
@@ -129,6 +136,20 @@ export const useStore = create<Store>()((set, get) => {
       change(remove(get().doc, ids ?? get().selection));
       set({ selection: [] });
     },
+    copy: () => {
+      const piece = copy(get().doc, get().selection);
+      if (isEmpty(piece)) return false;
+      localStorage.setItem(CLIPBOARD, JSON.stringify(piece));
+      return true;
+    },
+    paste: (piece) => {
+      const from = piece ?? (JSON.parse(localStorage.getItem(CLIPBOARD) ?? 'null') as Piece | null);
+      if (!from || isEmpty(from)) return;
+      const { doc, ids } = paste(get().doc, from);
+      change(doc);
+      set({ selection: ids });
+    },
+    duplicate: () => get().paste(copy(get().doc, get().selection)),
     setWireMode: (wireMode) => set({ wireMode }),
     drawWire: (from, to, x, y) => {
       const { doc, wireMode } = get();

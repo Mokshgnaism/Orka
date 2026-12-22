@@ -76,7 +76,7 @@ export function WorkflowPage({ definition, run }: { definition?: string; run?: s
               : <><div className="min-h-0 flex-1 overflow-auto"><Grid runs={runs.slice(0, SHOWN).toReversed()} names={names} tasks={tasks} picked={{ run, task }} link={link} /></div><div className="border-t border-line"><Legend keys={['completed', 'running', 'waiting', 'retrying', 'failed', 'cancelled', 'none', 'skipped']} /></div></>}
         </section>
         {picked && detail.data ? <TaskPanel key={picked.id} task={picked} detail={detail.data} reload={reload} />
-          : detail.data ? <RunPanel key={detail.data.run.id} detail={detail.data} link={link} reload={reload} />
+          : detail.data ? <RunPanel key={detail.data.run.id} detail={detail.data} definition={workflow.latest} link={link} reload={reload} />
             : <WorkflowPanel workflow={workflow} runs={runs} tasks={tasks} names={names} source={source} reload={reload} />}
       </div>
     </main>
@@ -182,10 +182,11 @@ function pretty(source?: string): string {
 }
 
 // ---- one run ----
-function RunPanel({ detail, link, reload }: { detail: RunDetail; link: (run: string, task?: string) => string; reload: () => void }) {
+function RunPanel({ detail, definition: d, link, reload }: { detail: RunDetail; definition: Definition; link: (run: string, task?: string) => string; reload: () => void }) {
   const { run: r, tasks } = detail;
   const [tab, setTab] = useParam('tab');
   const [asking, setAsking] = useState(false);
+  const [again, setAgain] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const cancel = () => void cancelRun(r.id).then(() => { setAsking(false); reload(); }, (e: Error) => setMessage(e.message));
   return (
@@ -197,6 +198,8 @@ function RunPanel({ detail, link, reload }: { detail: RunDetail; link: (run: str
           {r.controllable && !isOver(r.status) && (asking
             ? <span className="ml-auto flex items-center gap-2">End this run?<button type="button" className="btn btn-danger py-1!" autoFocus onClick={cancel}>Cancel the run</button><button type="button" className="btn py-1!" onClick={() => setAsking(false)}>Keep it</button></span>
             : <button type="button" className="btn btn-line ml-auto py-1!" onClick={() => setAsking(true)}><CircleStop size={15} />Cancel run</button>)}
+          {isOver(r.status) && d.startable && !d.paused && <button type="button" className="btn btn-line ml-auto py-1!" onClick={() => setAgain(true)}><RotateCw size={15} />Start again</button>}
+          {again && <StartDialog definition={d} onClose={() => setAgain(false)} like={{ people: Object.fromEntries(tasks.filter((t) => t.assignees.length > 0).map((t) => [t.name, t.assignees])), variables: r.variables }} />}
         </div>
         {r.status === 'FAILED' && <p className="mt-3 rounded-md border p-3" style={{ borderColor: 'var(--failed)' }}>{r.reason ? <><b>Orka stopped this run.</b> {r.reason} Retry the task, or open the workflow in the builder and add a wire from there.</> : 'It reached the point where the workflow counts as failed.'}</p>}
         {r.status === 'CANCELLED' && r.reason && <p className="mt-2">{r.reason}</p>}

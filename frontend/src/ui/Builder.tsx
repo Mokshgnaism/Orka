@@ -35,6 +35,10 @@ function Editor() {
       const key = e.key.toLowerCase();
       if (key === 'z') { e.preventDefault(); if (e.shiftKey) useStore.getState().redo(); else useStore.getState().undo(); }
       if (key === 'y') { e.preventDefault(); useStore.getState().redo(); }
+      // Selected text is copied as text.
+      if (key === 'c' && !window.getSelection()?.toString() && useStore.getState().copy()) e.preventDefault();
+      if (key === 'v') { e.preventDefault(); useStore.getState().paste(); }
+      if (key === 'd') { e.preventDefault(); useStore.getState().duplicate(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

@@ -140,6 +140,22 @@ test('the example that goes back and forth has no problems', async ({ page }) =>
   await page.screenshot({ path: 'test-results/loop.png' });
 });
 
+test('copying within and between workflows', async ({ page }) => {
+  await page.goto('/builder');
+  await node(page, 'Task Approval').locator('.task-head').click();
+  await page.keyboard.press('Control+d');
+  await expect(node(page, 'Task Approval 2')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(node(page, 'Task Approval 2')).toHaveCount(0);
+  await node(page, 'State Ask manager').click();
+  await page.keyboard.press('Control+c');
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Blank workflow' }).click();
+  await page.keyboard.press('Control+v');
+  await expect(node(page, 'State Ask manager')).toBeVisible();
+  await expect(node(page, 'State Ask manager').getByText('Start')).toBeVisible();
+});
+
 test('a second wire asks how to combine, and undo takes it back', async ({ page }) => {
   await blank(page);
   await drop(page, 'Ask a person', 160, 160);

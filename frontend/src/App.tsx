@@ -14,6 +14,7 @@ import { Workflows } from './pages/Workflows';
 import { Link, useLocation } from './router';
 import { useSession } from './session';
 import { useStore } from './store';
+import { Broken } from './ui/Broken';
 import { Empty, Page } from './ui/page';
 
 // The canvas is large, and most people come to answer a task.
@@ -74,9 +75,9 @@ function Shell() {
         <p className="truncate px-1 pb-1 text-center text-xs text-muted" title={`${user.username}, ${user.email}`}>{user.username}</p>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1">
-        <Suspense fallback={null}>{page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <WorkflowPage run={id} /> : <Runs />)
+        <Broken key={pathname}><Suspense fallback={null}>{page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <WorkflowPage run={id} /> : <Runs />)
           : page === 'workflows' ? (id ? <WorkflowPage definition={id} /> : <Workflows />) : page === 'task-definitions' ? <TaskDefinitions /> : page === 'notifications' ? <Notifications /> : page === 'settings' ? <Settings />
-            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="link">Go to the dashboard</Link></p></Page>}</Suspense>
+            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="link">Go to the dashboard</Link></p></Page>}</Suspense></Broken>
       </div>
       <nav aria-label="Main, small" className="flex shrink-0 justify-around border-t border-line bg-surface p-1 md:hidden">
         {PLACES.filter((p) => p.phone).map((p) => <Place key={p.to} {...p} here={here(p.to)} count={count(p.to)} />)}
