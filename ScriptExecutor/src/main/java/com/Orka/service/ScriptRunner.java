@@ -126,7 +126,8 @@ public class ScriptRunner {
         ScriptJob job = new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
                 definition.getEntryCommand(), environment(definition, stateRun.getTaskRun().getWorkflowRun()),
                 stateRun.getInput(), timeout(definition.getTimeout()),
-                number, definition.getMaxRetries() == null ? 0 : definition.getMaxRetries());
+                number, definition.getMaxRetries() == null ? 0 : definition.getMaxRetries())
+                .afterTries((int) earlier.stream().filter(tried -> stateRun.getEnteredAt() != null && stateRun.getEnteredAt().equals(tried.getVisit()) && !LOST.equals(tried.getError())).count());
         return withSecrets(job, definition, stateRun.getTaskRun().getWorkflowRun().getWorkflowDefinition().getCreatorName());
     }
 

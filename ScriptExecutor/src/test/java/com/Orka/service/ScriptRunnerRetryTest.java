@@ -166,6 +166,19 @@ class ScriptRunnerRetryTest {
     }
 
     @Test
+    void aScriptTakenOverHasOnlyTheTriesThatWereLeft() {
+        state.getStateDefinition().getScriptDefinition().setMaxRetries(3);
+        for (int number = 1; number <= 2; number++) {
+            stored.add(ScriptExecution.builder().id(UUID.randomUUID()).attemptNumber(number).visit(state.getEnteredAt()).error("exit 1").build());
+        }
+        lost(Duration.ofMinutes(5)).setAttemptNumber(3);
+        stored.getLast().setError(ScriptRunner.LOST);
+        when(docker.execute(any())).thenReturn(FAILURE);
+        runner.recover();
+        verify(docker, times(2)).execute(any()); // four tries in all; the one that was lost does not count
+    }
+
+    @Test
     void aScriptAbandonedLongAgoIsReportedAsFailedInsteadOfRunAgain() {
         lost(Duration.ofDays(2));
         runner.recover();

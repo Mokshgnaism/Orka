@@ -40,6 +40,11 @@ public record ScriptJob(UUID executionId, UUID stateRunId, String image, String 
         return new ScriptJob(executionId, stateRunId, image, command, environment, input, timeout, attempt, maxRetries, firstAttempt, new LiveOutput(values.values()), values, why);
     }
 
+    /** Some of its tries were used up already, by a program that stopped before the last one ended. */
+    public ScriptJob afterTries(int used) {
+        return new ScriptJob(executionId, stateRunId, image, command, environment, input, timeout, attempt, maxRetries, attempt - used, live, secrets, problem);
+    }
+
     /** Without the values, so that no log can contain them. */
     @Override
     public String toString() {
