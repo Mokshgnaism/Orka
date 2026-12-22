@@ -44,6 +44,7 @@ const FULL = {
   '/api/run/workflows': { workflowRuns: RUNS }, '/api/run/tasks': { taskRuns: [WAITING, ORDER, RETRIED, HALTED, ...OLD] }, '/api/notifications': NOTES,
   '/api/definition/workflowdefinitions': { workflowDefinitions: DEFINITIONS },
   '/api/definition/workflowdefinitions/d1': { source: JSON.stringify(toSource(doc)) },
+  '/api/definition/workflowdefinitions/d0': { source: JSON.stringify(toSource({ ...doc, states: doc.states.map((s, i) => (i ? s : { ...s, answerWithin: 3600 })) })) },
   '/api/run/workflow/r1': { workflowRun: RUNS[0], taskRuns: [{ taskRun: WAITING, currentStateRun: STATE }, { taskRun: ORDER }], events: [{ kind: 'ENTERED', at: minutesAgo(5), taskName: 'Approval', stateName: 'Ask manager' }, { kind: 'STARTED', at: minutesAgo(5), actor: 'ann' }] },
   '/api/run/workflow/r2': { workflowRun: RUNS[1], taskRuns: [{ taskRun: HALTED, currentStateRun: STATE }, { taskRun: { ...ORDER, workflowRunId: 'r2', workflowRunStatus: 'FAILED' } }], events: EVENTS },
   '/api/run/task/t1': { taskRun: WAITING, currentStateRun: STATE }, '/api/run/task/t2/logs': { attempts: ATTEMPTS },
@@ -324,4 +325,11 @@ test('a workflow is shared after it was published', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
   expect(sent.at(-1)!.body.authorizations).toEqual([{ username: 'bob', authorization: 'WORKFLOW_DEFINITION_VIEWER' }, { username: 'carol', authorization: 'WORKFLOW_DEFINITION_CONFIGURATOR' }]);
+});
+
+test('versions say what changed in them', async ({ page }) => {
+  await fakeOrka(page, FULL);
+  await page.goto('/workflows/d1?tab=versions');
+  await expect(page.getByRole('list', { name: 'Changes in version 2' })).toHaveText('Time limit of “Ask manager” in “Approval”');
+  await page.screenshot({ path: 'test-results/versions.png' });
 });

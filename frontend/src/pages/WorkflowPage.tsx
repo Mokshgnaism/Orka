@@ -3,6 +3,7 @@ import { Archive as ArchiveIcon, ArchiveRestore, CalendarClock, CircleStop, Play
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { assignTask, cancelRun, definitionSource, definitions, isOver, retryTask, run as loadRun, runs as loadRuns, saveWorkflowSettings, tasks as loadTasks, type Definition, type Run, type RunDetail, type RunEvent, type Task, type TaskDetail } from '../api';
 import { useLive } from '../live';
+import { changes } from '../model/changes';
 import { openSource } from '../model/source';
 import { kindOf } from '../model/types';
 import { statesOf, staysOf, stateKey } from '../model/timeline';
@@ -166,9 +167,33 @@ function WorkflowPanel({ workflow, runs, tasks, names, source, reload }: { reloa
       {tab === '' && d.manageable && <div className="mt-auto border-t border-line p-5"><Archive definition={d} reload={reload} /></div>}
       {tab === 'runs' && <div className="overflow-x-auto"><table className="table"><thead><tr><th>Run</th><th>Status</th><th>Took</th><th>Started by</th></tr></thead><tbody>{runs.slice(0, 200).map((r) => <tr key={r.id}><td><Link to={`/runs/${r.id}`} className="link font-medium">{moment(r.startedAt)}</Link></td><td><Badge status={runStatus(r)}>{runWord(r)}</Badge></td><td>{duration(r.startedAt, r.completedAt)}</td><td>{r.scheduled ? 'Schedule' : r.startedBy}</td></tr>)}</tbody></table>{runs.length === 0 && <p className="p-5 text-muted">No runs yet.</p>}</div>}
       {tab === 'tasks' && <ul className="divide-y divide-line">{names.map((name) => <li key={name} className="flex flex-wrap items-center gap-3 px-5 py-3"><span className="min-w-32 flex-1 font-medium">{name}</span><span className="flex gap-1">{latest(name).map((t) => <Link key={t.id} to={`/runs/${t.run}?${new URLSearchParams({ task: name })}`} aria-label={`${taskWord(t)}, ${moment(t.startedAt)}`} title={taskWord(t)}><Square status={taskStatus(t)} /></Link>)}</span></li>)}</ul>}
-      {tab === 'versions' && <ul className="divide-y divide-line">{workflow.versions.map((v) => <li key={v.id} className="flex items-center gap-3 px-5 py-3"><span className="flex-1"><span className="font-medium">Version {v.version || 1}</span>{v === d && <span className="ml-2 text-muted">newest, the one that starts</span>}<span className="block text-muted">{v.createdAt ? <>Published <Time at={v.createdAt} /></> : 'Published before Orka kept dates'}, {runs.filter((r) => r.definition === v.id).length} runs</span></span><button type="button" className="btn btn-line" disabled={!v.openable} onClick={() => void openInBuilder({ ...v, version: d.version })}><SquarePen size={15} />Open</button></li>)}</ul>}
+      {tab === 'versions' && <Versions workflow={workflow} runs={runs} />}
       {tab === 'code' && <pre tabIndex={0} aria-label="Definition" className="m-4 overflow-auto rounded-md bg-[#0d1520] p-3 font-mono text-[13px] leading-relaxed text-[#dbe5ee]">{pretty(source)}</pre>}
     </Side>
+  );
+}
+const COMPARED = 10;
+function Versions({ workflow, runs }: { workflow: Workflow; runs: Run[] }) {
+  const { versions } = workflow;
+  const docs = useLive(() => Promise.all(versions.slice(0, COMPARED + 1).map(async (v) => { try { return v.openable ? openSource(await definitionSource(v.id)) : null; } catch { return null; } })), versions.map((v) => v.id).join(), 3_600_000).data;
+  /** Null when either of the two cannot be shown. */
+  const changed = (i: number) => { const [now, before] = [docs?.[i], docs?.[i + 1]]; try { return now && before ? changes(before, now) : null; } catch { return null; } };
+  return (
+    <ul className="divide-y divide-line">
+      {versions.map((v, i) => {
+        const list = changed(i);
+        return (
+          <li key={v.id} className="flex items-start gap-3 px-5 py-3">
+            <div className="min-w-0 flex-1">
+              <span className="font-medium">Version {v.version || 1}</span>{i === 0 && <span className="ml-2 text-muted">newest, the one that starts</span>}
+              <span className="block text-muted">{v.createdAt ? <>Published <Time at={v.createdAt} /></> : 'Published before Orka kept dates'}, {runs.filter((r) => r.definition === v.id).length} runs</span>
+              {list && (list.length ? <><p className="mt-2 text-muted">Changed</p><ul aria-label={`Changes in version ${v.version || 1}`} className="list-disc space-y-1 pl-5 break-words">{list.map((c, n) => <li key={n}>{c}</li>)}</ul></> : <p className="mt-2">Same as the one before.</p>)}
+            </div>
+            <button type="button" className="btn btn-line" disabled={!v.openable} onClick={() => void openInBuilder({ ...v, version: versions[0].version })}><SquarePen size={15} />Open</button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 function Archive({ definition: d, reload }: { definition: Definition; reload: () => void }) {

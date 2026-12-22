@@ -1,6 +1,9 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import type { RunDetail, RunEvent, TaskDetail } from '../src/api';
+import { approvalExample } from '../src/examples';
+import { changes } from '../src/model/changes';
+import { openSource, toSource } from '../src/model/source';
 import { describe as say, readSchedule, writeSchedule, type Repeat, type Schedule } from '../src/model/schedule';
 import { statesOf, stateKey, staysOf } from '../src/model/timeline';
 import { groupVersions } from '../src/model/workflows';
@@ -52,4 +55,33 @@ test('versions are one workflow with the newest first, but not across people', (
   const d = (id: string, name: string, createdBy: string, version: number, createdAt: string) => ({ id, name, createdBy, version, createdAt, description: '', openable: true, tasks: [], paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: true, startable: true, archived: false, grants: [] });
   const groups = groupVersions([d('a', 'W', 'ann', 1, at(1)), d('b', 'W', 'ann', 2, at(2)), d('c', 'W', 'bob', 1, at(3)), d('old', 'W', 'ann', 1, '')]);
   expect(groups.map((g) => g.versions.map((v) => v.id))).toEqual([['b', 'a', 'old'], ['c']]);
+});
+
+describe('what changed between versions', () => {
+  const doc = approvalExample();
+  test('nothing, when it was only opened and drawn differently', () => {
+    const again = openSource(JSON.stringify(toSource(doc)));
+    expect(changes(doc, { ...again, tasks: again.tasks.map((t) => ({ ...t, pos: { x: 5, y: 7 } })) })).toEqual([]);
+  });
+  test('each thing is named', () => {
+    const after = structuredClone(doc);
+    after.description = 'New';
+    after.tasks[0].grants = [{ username: 'bob', role: 'TASK_ASSIGNEE' }];
+    const ask = after.states[0], place = after.states.find((s) => s.script)!;
+    ask.answerWithin = 60; ask.inputSchema = '{"type":"object","properties":{"ok":{"type":"boolean"}}}';
+    place.script!.maxRetries = 5;
+    after.variables.push({ id: 'v1', name: 'LIMIT', type: 'INTEGER', defaultValue: 3, pos: { x: 0, y: 0 } });
+    expect(changes(doc, after)).toEqual([
+      'Description', 'Added the variable “LIMIT”', 'People of “Approval”',
+      'Questions and time limit of “Ask manager” in “Approval”', 'Script of “Place order” in “Order”',
+    ]);
+    expect(changes(after, doc)).toContain('Removed the variable “LIMIT”');
+  });
+  test('a renamed state is one gone and one new, and what depends on it changed', () => {
+    const after = structuredClone(doc);
+    after.states[0].name = 'Ask the boss';
+    const said = changes(doc, after);
+    expect(said).toEqual(expect.arrayContaining(['Added the state “Ask the boss”', 'Removed the state “Ask manager”', 'It now starts at “Ask the boss” of “Approval”']));
+    expect(said.some((s) => s === 'Condition of “Approved” in “Approval”')).toBe(true);
+  });
 });
