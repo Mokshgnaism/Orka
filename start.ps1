@@ -4,6 +4,7 @@
 param([switch]$Build)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+# AuthorizationManager only runs when ORKA_AUTHORIZATION_MANAGER in orka.env says so.
 $services = 'DefinitionManager', 'RunManager', 'RestService', 'Automata', 'ScriptExecutor', 'NotificationManager'
 
 function Test-Port([int]$Port) {
@@ -42,6 +43,12 @@ if (-not (Test-Path orka.env)) {
         '#MAIL_FROM=you@gmail.com'
         '#MAIL_SMTP_AUTH=true'
         '#MAIL_SMTP_STARTTLS=true'
+        ''
+        '# Only people with an address here can create an account. Leave it out to let anyone.'
+        '#ORKA_SIGN_UP_DOMAINS=example.com,example.org'
+        ''
+        '# Answers permission questions in a service of its own instead of in each service.'
+        '#ORKA_AUTHORIZATION_MANAGER=localhost:6060'
     ) | Set-Content orka.env -Encoding ascii
 }
 foreach ($line in Get-Content orka.env) {
@@ -49,6 +56,7 @@ foreach ($line in Get-Content orka.env) {
         [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2])
     }
 }
+if ($env:ORKA_AUTHORIZATION_MANAGER) { $services += 'AuthorizationManager' }
 $env:MAIL_ENABLED = 'true'
 $localMail = -not $env:MAIL_HOST
 $env:VITE_LOCAL_MAILBOX = if ($localMail) { 'http://localhost:8025' } else { '' }
@@ -101,6 +109,7 @@ try {
     Write-Host 'Starting the services, about half a minute...'
     # One after the other at first: each of these updates the database tables when it starts.
     Start-OrkaService DefinitionManager; Wait-Port 9090 DefinitionManager
+    if ($services -contains 'AuthorizationManager') { Start-OrkaService AuthorizationManager; Wait-Port 6060 AuthorizationManager }
     Start-OrkaService RunManager; Wait-Port 7070 RunManager
     'RestService', 'Automata', 'ScriptExecutor', 'NotificationManager' | ForEach-Object { Start-OrkaService $_ }
     Wait-Port 4536 RestService; Wait-Port 4646 NotificationManager

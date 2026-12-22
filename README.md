@@ -14,7 +14,7 @@ The backend is a Maven multi-module project with Java 24, Spring Boot 4.1, gRPC,
 
 ## Current status
 
-Orka works end to end on one computer or one Docker host. AuthorizationManager is incomplete and not needed to run it. Read [Known limitations](#known-limitations) before putting it on a server.
+Orka works end to end on one computer or one Docker host. Read [Known limitations](#known-limitations) before putting it on a server.
 
 ## Contents
 
@@ -69,7 +69,7 @@ flowchart LR
 | `Automata` | Advances the workflow state machine, ends runs that cannot go on, and catches up with lost messages | Kafka consumer/producer | No HTTP port configured |
 | `ScriptExecutor` | Runs scripts in Docker containers, stores what they print while they run, and picks up scripts that were interrupted | Kafka consumer/producer | No HTTP port is intended |
 | `NotificationManager` | Consumes workflow events, resolves authorized recipients, broadcasts websocket notifications, keeps each person's notifications, and emails people about their tasks | Spring Boot HTTP/WebSocket and Kafka consumer | `http://localhost:4646` |
-| `AuthorizationManager` | Intended authorization event consumer and authorization service | Incomplete; not currently runnable | None |
+| `AuthorizationManager` | Optional. Answers permission questions for the others, from the same model | Spring Boot and gRPC | `localhost:6060` |
 
 The root project is an aggregator with `pom` packaging. The root `src` directory is not a service module and should not be used as the application entry point.
 
@@ -86,7 +86,7 @@ The root project is an aggregator with `pom` packaging. The root `src` directory
 ├── Automata/                  Workflow state-machine worker
 ├── ScriptExecutor/            Docker script-execution worker
 ├── NotificationManager/       WebSocket notifications, stored notifications and task emails
-├── AuthorizationManager/      Incomplete authorization worker
+├── AuthorizationManager/      Optional gRPC service for permission questions
 ├── frontend/                  Web application (React)
 └── src/                       Root Spring starter skeleton, not a reactor module
 ```
@@ -156,9 +156,9 @@ To send real email, fill in the `MAIL_*` lines in `orka.env` and start again. `s
 
 Publishing a workflow again under the same name makes a new version of it. Pause and schedule belong to the workflow and stay.
 
-Ctrl+C stops everything it started. It builds the services when their code has changed, and writes their output to `logs/`.
+Ctrl+C stops everything it started. A service that crashes is started again. It builds the services when their code has changed, and writes their output to `logs/`.
 
-In the builder, drag tasks, states and AND/OR/NOT gates onto the canvas and draw wires between them. A task can be added empty and filled in later. The colour of a wire says what it checks. **Publish** saves the workflow in Orka. **Try it** publishes it and starts a run in which you can answer every task yourself. **JSON** shows the definition, and opens an existing one. The draft is kept in the browser. The builder warns about places where a run could get stuck. A question can have a time to answer, with a wire for when nobody does. Wires may lead back to an earlier state; **Open** has an example of that.
+In the builder, drag tasks, states and AND/OR/NOT gates onto the canvas and draw wires between them. A task can be added empty and filled in later. The colour of a wire says what it checks. **Publish** saves the workflow in Orka. **Try it** publishes it and starts a run in which you can answer every task yourself. **JSON** shows the definition, and opens an existing one. What you draw is saved as a draft that only you can see; you can have several, and publishing ends a draft. The builder warns about places where a run could get stuck. A question can have a time to answer, with a wire for when nobody does. Wires may lead back to an earlier state; **Open** has an example of that.
 
 To work on the web application alone, run `npm install` and `npm run dev` in `frontend/`.
 
@@ -319,7 +319,7 @@ Returns the definition as JSON, for those who may view it.
 { "paused": false, "cron": "30 9 * * 1-5", "zone": "Asia/Kolkata" }
 ```
 
-For managers of the workflow. Fields that are left out stay as they are, and an empty `cron` removes the schedule. The five parts are minute, hour, day of month, month and day of week. Runs are started in the name of whoever set the schedule, with the newest version. Times missed while Orka was off are made up for by one run. At most 16 scheduled runs of a workflow are open at a time.
+For managers of the workflow. Fields that are left out stay as they are, and an empty `cron` removes the schedule. `"archived": true` pauses the workflow and takes it off the list; nothing is deleted. The five parts are minute, hour, day of month, month and day of week. Runs are started in the name of whoever set the schedule, with the newest version. Times missed while Orka was off are made up for by one run. At most 16 scheduled runs of a workflow are open at a time.
 
 A definition is refused with `400` when it could only fail later: names that refer to nothing, or conditions that cannot be evaluated.
 
@@ -337,7 +337,9 @@ All run routes require the `JWT_COOKIE` cookie.
 | `GET` | `/api/run/workflow/{id}` | Retrieve one workflow run with its tasks and its last 500 events |
 | `POST` | `/api/run/workflow/{id}/cancel` | End a run. For its managers, among them whoever started it |
 | `POST` | `/api/run/task/{id}/retry` | Do the state a task halted in again; a failed run goes on. For the managers of the run |
+| `PUT` | `/api/run/task/{id}/assignees` | Give a task to `{"assignees": ["bob"]}` and nobody else. For the managers of the run |
 | `GET` | `/api/run/task/{id}/logs` | Every try of the task's scripts with what it printed, also while it runs |
+| `GET`, `PUT`, `DELETE` | `/api/drafts`, `/api/drafts/{id}` | One's own drafts: `{"name", "document"}`, with an id chosen by the client |
 | `GET` | `/api/users?q=` | Up to 8 usernames that begin with the text |
 | `GET` | `/api/health` | Which services were heard of in the last 35 seconds |
 
@@ -470,7 +472,7 @@ After every event Automata checks the conditions of all states. Among the states
 - Entering a state again clears its last answer or output, so a person is asked anew and a script runs anew. The form starts with what was answered before.
 - A value filled into a form beforehand is not an answer.
 - When the `answerWithin` seconds of a state are over, it counts as failed, just as a script that failed, and a `stateFailed` condition can lead on.
-- A run in which a state was entered more than 1000 times is ended.
+- A run whose conditions lead round in circles is ended, and so is one in which a state was entered more than 1000 times.
 
 ### When something goes down
 
@@ -508,6 +510,8 @@ Service configuration is stored in each module's `src/main/resources/application
 | `MAIL_SMTP_STARTTLS` | `false` | RestService, NotificationManager | Enables SMTP STARTTLS |
 | `PG_USER`, `PG_PASSWORD` | the development account | All JPA services | Database account. Set your own outside development |
 | `ORKA_BIND` | `127.0.0.1` | All services with a port | Address to listen on |
+| `ORKA_SIGN_UP_DOMAINS` | empty | RestService | Email domains that may create an account, separated by commas; empty for any |
+| `ORKA_AUTHORIZATION_MANAGER` | empty | RunManager, DefinitionManager, NotificationManager | Address of AuthorizationManager, when it is used |
 | `ORKA_REMIND_AFTER` | `24h` | NotificationManager | Time between reminders; `0` for none |
 | `ORKA_SCRIPTS_PARALLEL` | `4` | ScriptExecutor | Scripts that run at the same time; others wait |
 | `ORKA_SCRIPT_MEMORY`, `ORKA_SCRIPT_CPUS` | `1g`, `1` | ScriptExecutor | Limits of one script |
@@ -615,6 +619,8 @@ Do not edit generated sources under `target/generated-sources` or `target/classe
 
 ### Authorization
 
+Each service answers permission questions itself, from the shared database. With `ORKA_AUTHORIZATION_MANAGER=localhost:6060` in `orka.env`, RunManager, DefinitionManager and NotificationManager ask AuthorizationManager instead, and `start.cmd` starts it too. That keeps the rules in one running place, and costs time: a list of 1200 tasks took 0.8 instead of 0.4 seconds. When it cannot be reached, nobody is let in. With Docker Compose, set `ORKA_COMPOSE_AUTHORIZATION_MANAGER=authorization:6060` and add `--profile authorization`.
+
 Orka answers one question everywhere: may this user perform this action on this resource? The model lives in `common-grammar` under `com.Orka.authorization`, and the full design is in `docs/superpowers/specs/2026-12-21-authorization-model-design.md`.
 
 - **Actions:** `VIEW`, `START_RUN`, `PROVIDE_INPUT`, `MANAGE_ACCESS`.
@@ -687,15 +693,13 @@ Guidelines:
 
 The following behavior is visible in the current source and should be treated as work remaining, not as a guarantee of the platform:
 
-- AuthorizationManager has an empty application main and no `@SpringBootApplication`. Its Kafka handler parses the workflow-definition event but does not currently invoke the authorization addition service.
-- Authorization is enforced by the in-process module in `common-grammar` (`com.Orka.authorization`), backed by the shared PostgreSQL grant tables. It has not yet been moved behind the AuthorizationManager service.
 - ScriptExecutor depends on Docker access and expects the executed container to write `/orka/output.json` (it is the contract). See [Scripts and containers](#scripts-and-containers).
 - PostgreSQL credentials are hard-coded in the current implementation. The JWT signing secret falls back to a public development key when `ORKA_JWT_SECRET` is not set. `start.cmd` and Compose always set it.
 - All JPA services update the same schema concurrently.
 - Compose uses the floating tags `apache/kafka:latest` and `axllent/mailpit:latest`.
 - Kafka is a single-node plaintext development broker with replication factor `1`(will be scaled up soon -> number only for local develpement).
 - There is no HTTPS. Put a web server with a certificate in front before anyone uses Orka over a network.
-- Anyone with an email address can create an account.
+- Anyone with an email address can create an account, unless `ORKA_SIGN_UP_DOMAINS` is set.
 - There is no complete API specification.
 
 ## Troubleshooting

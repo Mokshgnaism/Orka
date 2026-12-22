@@ -23,5 +23,9 @@ public interface AuthorizationService {
 
     Set<String> usersWith(Action action, ResourceRef resource);
 
+    /** Says that questions about all of these are about to follow, so that they can be answered together. */
+    default void prepare(String username, ResourceType type, java.util.Collection<UUID> ids) {
+    }
+
     <T> List<T> filterVisible(String username, ResourceType type, List<T> items, Function<T, UUID> idOf);
 }

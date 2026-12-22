@@ -31,7 +31,10 @@ public class HealthController {
     public Map<String, List<Service>> health() {
         Map<String, ServiceHeartbeat> seen = heartbeats.findAll().stream().collect(Collectors.toMap(ServiceHeartbeat::getService, Function.identity()));
         Instant since = Instant.now().minus(SILENT_AFTER);
-        return Map.of("services", SERVICES.stream().map(name -> {
+        // Only there when it is used.
+        List<String> expected = seen.containsKey("AuthorizationManager") && seen.get("AuthorizationManager").getAt().isAfter(Instant.now().minus(Duration.ofHours(1)))
+                ? java.util.stream.Stream.concat(SERVICES.stream(), java.util.stream.Stream.of("AuthorizationManager")).toList() : SERVICES;
+        return Map.of("services", expected.stream().map(name -> {
             ServiceHeartbeat heartbeat = seen.get(name);
             return new Service(name, heartbeat != null && heartbeat.getAt().isAfter(since), heartbeat == null ? "" : heartbeat.getAt().toString());
         }).toList());

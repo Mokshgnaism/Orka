@@ -41,6 +41,9 @@ spring:
       # Nothing in here asks who is calling, so only this computer may call. Containers set 0.0.0.0 and are not published.
       address: ${ORKA_BIND:127.0.0.1}
       port: 9090
+orka:
+  authorization-manager: ${ORKA_AUTHORIZATION_MANAGER:} # for example localhost:6060; empty answers permission questions in this service itself
+
 logging:
   level:
     com.Orka: ${ORKA_LOG:INFO} # DEBUG for more

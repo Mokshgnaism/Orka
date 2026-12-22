@@ -204,6 +204,9 @@ interface and `RolePolicy` is pure, the move is: new proto service, server in
 AuthorizationManager reusing `RolePolicy`, client implementation selected by
 configuration. Not part of this design.
 
+Done on 2026-12-22: `RemoteAuthorizationService` is the client, and `ORKA_AUTHORIZATION_MANAGER` selects it.
+The default is still the in-process model.
+
 ## 11. Left to the builder
 
 - Exact query shapes in `JpaAuthorizationService` and whether to batch for listings.

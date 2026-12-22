@@ -1,0 +1,24 @@
+spring:
+  application:
+    name: AuthorizationManager
+  grpc:
+    server:
+      # Nothing in here asks who is calling, so only this computer may call. Containers set 0.0.0.0 and are not published.
+      address: ${ORKA_BIND:127.0.0.1}
+      port: 6060
+  datasource:
+    url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
+    hikari:
+      auto-commit: false
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+
+logging:
+  level:
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

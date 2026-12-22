@@ -40,6 +40,9 @@ spring:
       minimum-idle: 2
       auto-commit: false
 
+orka:
+  authorization-manager: ${ORKA_AUTHORIZATION_MANAGER:} # for example localhost:6060; empty answers permission questions in this service itself
+
 logging:
   level:
     com.Orka: ${ORKA_LOG:INFO} # DEBUG for more

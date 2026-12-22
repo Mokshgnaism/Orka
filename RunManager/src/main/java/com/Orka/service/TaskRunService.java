@@ -158,6 +158,7 @@ public class TaskRunService {
     public GetAllTaskRunsResponse getAllTaskRuns(String username){
         List<TaskRun> visibleTaskRuns = authorizationService.filterVisible(
                 username, ResourceType.TASK_RUN, taskRunRepository.findAuthorizedTaskRuns(username), TaskRun::getId);
+        authorizationService.prepare(username, ResourceType.WORKFLOW_RUN, visibleTaskRuns.stream().map(taskRun -> taskRun.getWorkflowRun().getId()).toList());
         List<TaskRunDTO>taskRunDTOS = visibleTaskRuns.stream()
                 .map(taskRun -> toTaskRunDTO(taskRun, username))
                 .toList();

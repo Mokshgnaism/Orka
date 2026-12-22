@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+package orka.api;
+
+option java_package = "com.Orka.apiContract.generated.services";
+
+// Answers what com.Orka.authorization.AuthorizationService asks. Types and actions are the names of its enums.
+service AuthorizationManager {
+  rpc actions(ActionsRequest) returns (ActionsResponse);
+  rpc usersWith(UsersWithRequest) returns (UsersWithResponse);
+}
+message ActionsRequest {
+  string username = 1;
+  string resource_type = 2;
+  // many at once, so that a list needs one call
+  repeated string ids = 3;
+}
+message ActionsResponse {
+  // in the order of the ids
+  repeated AllowedActions allowed = 1;
+}
+message AllowedActions {
+  repeated string actions = 1;
+}
+message UsersWithRequest {
+  string action = 1;
+  string resource_type = 2;
+  string id = 3;
+}
+message UsersWithResponse {
+  repeated string usernames = 1;
+}

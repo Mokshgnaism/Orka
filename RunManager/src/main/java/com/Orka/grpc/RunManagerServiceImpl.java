@@ -29,6 +29,11 @@ public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
         T result;
         try {
             result = work.get();
+        } catch (io.grpc.StatusRuntimeException e) {
+            // From AuthorizationManager, when that is asked.
+            log.warn("Call failed: {}", e.getStatus());
+            observer.onError(e);
+            return;
         } catch (Exception e) {
             log.error("Call failed", e);
             observer.onError(io.grpc.Status.INTERNAL.withDescription("something went wrong in RunManager").withCause(e).asRuntimeException());

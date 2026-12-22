@@ -67,7 +67,7 @@ const RunRow = ({ run: r }: { run: Run }) => (
 );
 
 const DOES: Record<string, string> = {
-  DefinitionManager: 'publishing workflows', RunManager: 'starting runs, answers and schedules', Automata: 'moving runs on', ScriptExecutor: 'running scripts', NotificationManager: 'alerts and emails',
+  DefinitionManager: 'publishing workflows', RunManager: 'starting runs, answers and schedules', Automata: 'moving runs on', ScriptExecutor: 'running scripts', NotificationManager: 'alerts and emails', AuthorizationManager: 'almost everything, as permissions cannot be checked',
 };
 /** Quiet while all is well; says what does not work when a service is down. */
 function Health() {

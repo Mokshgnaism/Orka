@@ -71,6 +71,9 @@ public class DefinitionMangerController
         try{
             definitionManagerService.getAllWorkflowDefinitions(responseObserver,request.getUsername());
         }
+        catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+        }
         catch(Exception e){
             // A raw exception reaches the client as UNKNOWN with no message; wrap it in a status.
             log.error("getAllWorkflowDefinitions failed", e);

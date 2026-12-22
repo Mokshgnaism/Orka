@@ -54,6 +54,9 @@ notification:
   remind-after: ${ORKA_REMIND_AFTER:24h} # reminders about tasks that still wait, at most 3; 0 for none
   orka-url: ${ORKA_URL:http://localhost:8080} # links in emails
 
+orka:
+  authorization-manager: ${ORKA_AUTHORIZATION_MANAGER:} # for example localhost:6060; empty answers permission questions in this service itself
+
 logging:
   level:
     com.Orka: ${ORKA_LOG:INFO} # DEBUG for more

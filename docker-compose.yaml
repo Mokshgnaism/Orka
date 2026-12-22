@@ -10,6 +10,8 @@ x-environment: &environment
   KAFKA_ADDRESS: kafka:9092
   ORKA_BIND: 0.0.0.0
   JAVA_TOOL_OPTIONS: -Xmx384m
+  # authorization:6060 together with --profile authorization answers permission questions in a service of its own.
+  ORKA_AUTHORIZATION_MANAGER: ${ORKA_COMPOSE_AUTHORIZATION_MANAGER:-}
 
 x-mail: &mail
   MAIL_ENABLED: ${MAIL_ENABLED:-true}
@@ -99,6 +101,7 @@ services:
       <<: [*environment, *mail]
       DM_ADDRESS: static://dm:9090
       RM_ADDRESS: static://rm:7070
+      ORKA_SIGN_UP_DOMAINS: ${ORKA_SIGN_UP_DOMAINS:-}
 
   automata:
     <<: *service
@@ -137,6 +140,16 @@ services:
       dm: { condition: service_started }
     environment:
       <<: [*environment, *mail]
+
+  authorization:
+    <<: *service
+    profiles: [authorization]
+    build: ./AuthorizationManager
+    depends_on:
+      postgres: { condition: service_healthy }
+      dm: { condition: service_started }
+    environment:
+      <<: *environment
 
   web:
     <<: *service
