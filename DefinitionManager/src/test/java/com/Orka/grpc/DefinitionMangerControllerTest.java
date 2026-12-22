@@ -50,6 +50,21 @@ class DefinitionMangerControllerTest {
         verify(definitionManagerService).getAllWorkflowDefinitions(observer, "viewer");
     }
 
+    @Test
+    void getAllWorkflowDefinitions_serviceFailureBecomesInternalStatus() {
+        GetAllWorkflowDefinitionsRequest request = GetAllWorkflowDefinitionsRequest.newBuilder().setUsername("viewer").build();
+        StreamObserver<GetAllWorkflowDefinitionsResponse> observer = org.mockito.Mockito.mock(StreamObserver.class);
+        org.mockito.Mockito.doThrow(new IllegalStateException("db down"))
+                .when(definitionManagerService).getAllWorkflowDefinitions(observer, "viewer");
+
+        controller.getAllWorkflowDefinitions(request, observer);
+
+        org.mockito.ArgumentCaptor<Throwable> error = org.mockito.ArgumentCaptor.forClass(Throwable.class);
+        verify(observer).onError(error.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(io.grpc.Status.Code.INTERNAL,
+                io.grpc.Status.fromThrowable(error.getValue()).getCode());
+    }
+
     private static class NoOpObserver<T> implements StreamObserver<T> {
         @Override
         public void onNext(T value) {

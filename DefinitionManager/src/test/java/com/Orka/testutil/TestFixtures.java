@@ -87,6 +87,7 @@ public final class TestFixtures {
                 .addTaskDefinitions(minimalTask("task1", "startState"))
                 .setVersion(1)
                 .setCreatorName("testCreator")
+                .setUsername("testCreator")
                 .addAuthorizations(com.Orka.apiContract.generated.WorkflowDefinitionAuthorization.newBuilder()
                         .setUsername("wfUser")
                         .setAuthorization(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_VIEWER)

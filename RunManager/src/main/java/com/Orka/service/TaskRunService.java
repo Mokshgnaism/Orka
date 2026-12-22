@@ -1,6 +1,17 @@
 package com.Orka.service;
 
+import com.Orka.ENUM.typeEnums.ORKA_INTERNAL_STATE;
+import com.Orka.util.AfterCommit;
+import com.Orka.entities.definition.StateDefinition;
+
 import com.Orka.apiContract.generated.*;
+import com.Orka.authorization.Action;
+import com.Orka.authorization.AuthorizationDtoMapper;
+import com.Orka.authorization.AuthorizationException;
+import com.Orka.authorization.AuthorizationService;
+import com.Orka.authorization.ResourceRef;
+import com.Orka.authorization.ResourceType;
+import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.entities.runtime.StateRun;
 import com.Orka.entities.runtime.TaskRun;
 import com.Orka.repository.StateRunRepository;
@@ -15,6 +26,7 @@ import org.apache.kafka.shaded.com.google.protobuf.GeneratedMessageV3;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -25,23 +37,26 @@ public class TaskRunService {
     private final TaskRunRepository taskRunRepository;
     private final StateRunRepository stateRunRepository;
     private final TaskRunEventPublisher taskRunEventPublisher;
-//    make this an interface ... if it is possible we might most prolly go for auth manager instead of a module in coming days .
-    private final AuthAnsweringService authAnsweringService;
+    private final AuthorizationService authorizationService;
 
-    public TaskRunService(TaskRunRepository taskRunRepository, StateRunRepository stateRunRepository, TaskRunEventPublisher taskRunEventPublisher, AuthAnsweringService authAnsweringService) {
+    public TaskRunService(TaskRunRepository taskRunRepository, StateRunRepository stateRunRepository, TaskRunEventPublisher taskRunEventPublisher, AuthorizationService authorizationService) {
         this.taskRunRepository = taskRunRepository;
         this.stateRunRepository = stateRunRepository;
         this.taskRunEventPublisher = taskRunEventPublisher;
-        this.authAnsweringService = authAnsweringService;
+        this.authorizationService = authorizationService;
     }
 
 
     public ProvideInputResponse _provideInput(ProvideInputRequest request){
-//        TODO : once correctly configured re introduce the statement .
-//        boolean canProvideInput = authAnsweringService.canUserProvideInput(request.getUsername(),UUID.fromString(request.getTaskRunId()));
-        if(false)
-            return getNotAvailableResponse("you are not authorized enough to provide input",403);
-        UUID taskRunID = UUID.fromString(request.getTaskRunId());
+        UUID taskRunID = parseId(request.getTaskRunId());
+        if(taskRunID==null){
+            return getNotAvailableResponse("taskRun not found for the given id",404);
+        }
+        try {
+            authorizationService.require(request.getUsername(), Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRunID));
+        } catch (AuthorizationException e) {
+            return getNotAvailableResponse(e.getMessage(), e.statusCode());
+        }
         TaskRun taskRun = taskRunRepository.findById(taskRunID).orElse(null);
         if(taskRun==null){
             return getNotAvailableResponse("taskRun not found for the given id",404);
@@ -49,13 +64,27 @@ public class TaskRunService {
         StateRun stateRun = taskRun.getCurrentStateRun();
         if(stateRun==null)
             return getNotAvailableResponse("no active state found for the given task run",404);
-        if(stateRun.getStateDefinition().getInputDefinition()==null)
+        StateDefinition stateDefinition = stateRun.getStateDefinition();
+        if(stateDefinition == null || stateDefinition.getInputDefinition()==null)
             return getNotAvailableResponse("the state does not accept any input please check",404);
-        JsonNode givenInput = JsonUtility.translateFromProtobufValue(request.getInputVal());
-        JsonNode currentInput = stateRun.getInput();
-        currentInput = JsonUtility.setValue(currentInput,request.getPath(),givenInput);
+        if(stateDefinition.getInternalState() != ORKA_INTERNAL_STATE.WAITING_FOR_INPUT)
+            return getNotAvailableResponse("the current state is not waiting for input",409);
 
-        stateRun.setInput(currentInput);
+        // Work on a copy: setValue edits in place, and a rejected input must leave the stored one untouched.
+        JsonNode currentInput = stateRun.getInput() == null ? null : stateRun.getInput().deepCopy();
+        JsonNode updatedInput;
+        try {
+            JsonNode givenInput = JsonUtility.translateFromProtobufValue(request.getInputVal());
+            updatedInput = JsonUtility.setValue(currentInput,request.getPath(),givenInput);
+        } catch (IllegalArgumentException e) {
+            return getNotAvailableResponse("invalid input path '" + request.getPath() + "': " + e.getMessage(),400);
+        }
+        String schemaViolations = InputSchemaValidator.violations(stateDefinition.getInputDefinition().getJsonSchema(), updatedInput);
+        if (schemaViolations != null) {
+            return getNotAvailableResponse("input does not match the state's schema: " + schemaViolations,400);
+        }
+
+        stateRun.setInput(updatedInput);
         stateRunRepository.save(stateRun);
 
         return ProvideInputResponse.newBuilder().setDone(true)
@@ -68,24 +97,24 @@ public class TaskRunService {
 
 
     public ProvideInputResponse provideInput(ProvideInputRequest request) {
-        try {
-            ProvideInputResponse response = _provideInput(request);
-
-            byte[] event = TaskRunInputProvidedEvent.newBuilder()
-                    .setTaskRunID(request.getTaskRunId())
-                    .build()
-                    .toByteArray();
-
-            taskRunEventPublisher.publish_input_provided_event(
-                    UUID.fromString(request.getTaskRunId()),
-                    event
-            );
-
+        ProvideInputResponse response = _provideInput(request);
+        if (!response.getDone()) {
             return response;
+        }
+        byte[] event = TaskRunInputProvidedEvent.newBuilder()
+                .setTaskRunID(request.getTaskRunId())
+                .build()
+                .toByteArray();
+        // Automata reads the input from the database when it gets the event: commit first.
+        AfterCommit.run(() -> taskRunEventPublisher.publish_input_provided_event(UUID.fromString(request.getTaskRunId()), event));
+        return response;
+    }
 
-        } catch (Exception e) {
-            e.printStackTrace();
-            throw e;
+    static UUID parseId(String id) {
+        try {
+            return UUID.fromString(id);
+        } catch (IllegalArgumentException | NullPointerException e) {
+            return null;
         }
     }
 
@@ -103,19 +132,15 @@ public class TaskRunService {
 
 //    BULK REQUEST
     public GetAllTaskRunsResponse getAllTaskRuns(String username){
-        List<TaskRun>authorizedTaskRuns = taskRunRepository.findAll();
-        List<TaskRunDTO>taskRunDTOS = authorizedTaskRuns.stream()
-                .map(this::toTaskRunDTO)
+        List<TaskRun> visibleTaskRuns = authorizationService.filterVisible(
+                username, ResourceType.TASK_RUN, taskRunRepository.findAuthorizedTaskRuns(username), TaskRun::getId);
+        List<TaskRunDTO>taskRunDTOS = visibleTaskRuns.stream()
+                .map(taskRun -> toTaskRunDTO(taskRun, username))
                 .toList();
         return GetAllTaskRunsResponse.newBuilder().addAllTaskRuns(taskRunDTOS).build();
     }
-    private TaskRunDTO toTaskRunDTO(TaskRun taskRun) {
 
-        List<TaskRunAuthorization> taskRunAuthorizationDTOS =
-                taskRun.getAuthorizations()
-                        .stream()
-                        .map(this::toTaskRunAuthDTO)
-                        .toList();
+    TaskRunDTO toTaskRunDTO(TaskRun taskRun, String username) {
 
         TaskRunDTO.Builder builder = TaskRunDTO.newBuilder();
 
@@ -123,11 +148,15 @@ public class TaskRunService {
             builder.setId(taskRun.getId().toString());
         }
 
-        if(taskRun.getWorkflowRun().getWorkflowDefinition()!=null){
-            log.info("[we are sending owner] : {} ",taskRun.getWorkflowRun().getWorkflowDefinition().getCreatorName());
-            log.info("[we] are sending defnition name {} ",taskRun.getWorkflowRun().getWorkflowDefinition().getName());
-            builder.setWorkflowDefinitionName(taskRun.getWorkflowRun().getWorkflowDefinition().getName());
-            builder.setOwner(taskRun.getWorkflowRun().getWorkflowDefinition().getCreatorName());
+        WorkflowRun workflowRun = taskRun.getWorkflowRun();
+        if (workflowRun != null && workflowRun.getId() != null
+                && authorizationService.can(username, Action.MANAGE_ACCESS, ResourceRef.workflowRun(workflowRun.getId()))) {
+            builder.addAllAuthorizations(AuthorizationDtoMapper.taskRunGrants(taskRun));
+        }
+
+        if(workflowRun != null && workflowRun.getWorkflowDefinition()!=null){
+            builder.setWorkflowDefinitionName(Objects.toString(workflowRun.getWorkflowDefinition().getName(), ""));
+            builder.setOwner(Objects.toString(workflowRun.getWorkflowDefinition().getCreatorName(), ""));
         }
 
 
@@ -167,7 +196,9 @@ public class TaskRunService {
                     taskRun.getCurrentStateRun().getId().toString());
         }
 
-        builder.setRetryCount(taskRun.getRetryCount());
+        if (taskRun.getRetryCount() != null) {
+            builder.setRetryCount(taskRun.getRetryCount());
+        }
 
         if (taskRun.getStatus() != null) {
             builder.setStatus(taskRun.getStatus().toString());
@@ -181,32 +212,24 @@ public class TaskRunService {
             builder.setCompletedAt(taskRun.getCompletedAt().toString());
         }
 
-        builder.addAllAuthorizations(taskRunAuthorizationDTOS);
-
         return builder.build();
-    }
-    private TaskRunAuthorization toTaskRunAuthDTO(com.Orka.entities.authorization.TaskRunAuthorization taskRunAuthorization){
-        return TaskRunAuthorization.newBuilder()
-                .setUsername(taskRunAuthorization.getUsername())
-                .setAuthRole(ProtoEnumMapper.toProto(taskRunAuthorization.getAuthRole(),TaskRunAuthRole.class))
-                .build();
     }
 
     public GetSingleTaskRunResponse getTaskRunById(String id,String username){
-        UUID taskRunId =  UUID.fromString(id);
+        UUID taskRunId = parseId(id);
+        if(taskRunId==null){
+            return getResponse(404,"task run by id not found",false);
+        }
+        try {
+            authorizationService.require(username, Action.VIEW, ResourceRef.taskRun(taskRunId));
+        } catch (AuthorizationException e) {
+            return getResponse(e.statusCode(), e.getMessage(), false);
+        }
         TaskRun taskRun = taskRunRepository.findById(taskRunId).orElse(null);
         if(taskRun==null){
             return getResponse(404,"task run by id not found",false);
         }
-//        TODO : find why this is not worlking and remove the workaround
-
-//        boolean isAuthorized = authAnsweringService.hasTaskRunAccess(taskRun,taskRunId,username);
-        boolean isAuthorized = true;
-        if(!isAuthorized){
-            return getResponse(403,"not enough permissions to get this task",false);
-        }
-//        got the task and the user is authorized if the code comes past those two checks
-        TaskRunDTO taskRunDTO = toTaskRunDTO(taskRun);
+        TaskRunDTO taskRunDTO = toTaskRunDTO(taskRun, username);
 
         GetSingleTaskRunResponse.Builder builder =
                 GetSingleTaskRunResponse.newBuilder();
@@ -233,10 +256,14 @@ public class TaskRunService {
 
 
     private StateRunDTO toStateRunDTO(StateRun stateRun){
-        var builder = StateRunDTO.newBuilder().setStateRunId(stateRun.getId().toString())
-                .setInputSchema(stateRun.getStateDefinition().getInputDefinition().getJsonSchema())
-                .setOutputSchema(stateRun.getStateDefinition().getOutputDefinition().getJsonSchema())
-                .setInputValue(JsonUtility.translateToProtobufValue(stateRun.getInput()))
+        var builder = StateRunDTO.newBuilder().setStateRunId(stateRun.getId().toString());
+        if (stateRun.getStateDefinition().getInputDefinition() != null) {
+            builder.setInputSchema(Objects.toString(stateRun.getStateDefinition().getInputDefinition().getJsonSchema(), ""));
+        }
+        if (stateRun.getStateDefinition().getOutputDefinition() != null) {
+            builder.setOutputSchema(Objects.toString(stateRun.getStateDefinition().getOutputDefinition().getJsonSchema(), ""));
+        }
+        builder.setInputValue(JsonUtility.translateToProtobufValue(stateRun.getInput()))
                 .setOutputValue(JsonUtility.translateToProtobufValue(stateRun.getOutput()))
                 .setInternalState(ProtoEnumMapper.toProto(stateRun.getStateDefinition().getInternalState(),OrkaInternalState.class));
         if(stateRun.getStateDefinition().getScriptDefinition()!=null){

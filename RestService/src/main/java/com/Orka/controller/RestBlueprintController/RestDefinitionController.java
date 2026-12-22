@@ -1,6 +1,8 @@
 package com.Orka.controller.RestBlueprintController;
 
 import com.Orka.grpc.client.DefinitionManagerClient;
+import com.Orka.grpc.client.GrpcStatusMapper;
+import io.grpc.StatusRuntimeException;
 import com.Orka.user.User;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -24,27 +26,28 @@ public class RestDefinitionController {
 
     @PostMapping("/create/workflowDefinition")
     public ResponseEntity<CreateWorkflowDefinitionResponse> createWorkflowDefinition(@RequestBody CreateWorkflowDefinitionRequest createWorkflowDefinitionRequest) {
-
-        // check the username to be correct from frontend if trying to impersonate reject
-
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        User user = (User) auth.getPrincipal();
-        if(!user.getUsername().equals(createWorkflowDefinitionRequest.getUsername())){
-            return ResponseEntity.badRequest().body(CreateWorkflowDefinitionResponse.newBuilder().setJson("{error:wrong username sent by frontend}").build());
+        String username = currentUsername();
+        CreateWorkflowDefinitionRequest request = createWorkflowDefinitionRequest.toBuilder()
+                .setUsername(username)
+                .setCreatorName(username)
+                .build();
+        try {
+            return ResponseEntity.ok(definitionManagerClient.createWorkflowDefinition(request));
+        } catch (StatusRuntimeException e) {
+            String message = String.valueOf(e.getStatus().getDescription());
+            return ResponseEntity.status(GrpcStatusMapper.httpStatus(e))
+                    .body(CreateWorkflowDefinitionResponse.newBuilder().setJson(message).build());
         }
-        CreateWorkflowDefinitionResponse response = definitionManagerClient.createWorkflowDefinition(createWorkflowDefinitionRequest);
-        return ResponseEntity.ok(response);
+    }
+
+    private static String currentUsername() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return ((User) auth.getPrincipal()).getUsername();
     }
 
     @PostMapping("/api/definition/workflowdefinitions")
     public ResponseEntity<GetAllWorkflowDefinitionsResponse> getAllWorkflowDefintions(){
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        User user = (User) auth.getPrincipal();
-        if(user==null){
-//            WILL NOT REACH HERE
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
-        }
-        var req = GetAllWorkflowDefinitionsRequest.newBuilder().setUsername(user.getUsername()).build();
+        var req = GetAllWorkflowDefinitionsRequest.newBuilder().setUsername(currentUsername()).build();
         GetAllWorkflowDefinitionsResponse response = definitionManagerClient.getAllWorkflowDefinitions(req);
 
         return ResponseEntity.status(200).body(response);

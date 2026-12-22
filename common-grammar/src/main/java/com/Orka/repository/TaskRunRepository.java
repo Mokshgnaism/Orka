@@ -11,6 +11,9 @@ import java.util.List;
 import java.util.UUID;
 @Repository
 public interface TaskRunRepository extends JpaRepository<TaskRun, UUID> {
+    @Query("SELECT tr.workflowRun.id FROM TaskRun tr WHERE tr.id = :id")
+    java.util.Optional<UUID> findWorkflowRunId(@Param("id") UUID id);
+
     TaskRun findByWorkflowRunAndTaskDefinition_Id(WorkflowRun workflowRun, UUID taskDefinitionId);
 
     @Query("""
@@ -26,6 +29,7 @@ public interface TaskRunRepository extends JpaRepository<TaskRun, UUID> {
     OR tdAuth.username = :username
     OR wfAuth.username = :username
     OR wdAuth.username = :username
+    OR wd.creatorName = :username
 """)
     List<TaskRun>findAuthorizedTaskRuns(@Param("username")String username);
 }

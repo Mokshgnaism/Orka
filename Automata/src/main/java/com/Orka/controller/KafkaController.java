@@ -1,6 +1,6 @@
 package com.Orka.controller;
 
-import com.Orka.apiContract.generated.ProvideInputRequest;
+import com.Orka.apiContract.generated.TaskRunInputProvidedEvent;
 import com.Orka.apiContract.generated.ScriptExecutionResult;
 import com.Orka.apiContract.generated.WorkflowRunCreatedEvent;
 import com.Orka.entities.condition.EvaluationContext;
@@ -26,13 +26,11 @@ import java.util.UUID;
 @Transactional
 public class KafkaController {
     private final StateRunRepository stateRunRepository;
-    private final TaskRunEngine taskRunEngine;
     private final WorkflowRunEngine workflowRunEngine;
     private final TaskRunRepository taskRunRepository;
 
-    public KafkaController(StateRunRepository stateRunRepository, TaskRunEngine taskRunEngine, WorkflowRunEngine workflowRunEngine, TaskRunRepository taskRunRepository) {
+    public KafkaController(StateRunRepository stateRunRepository, WorkflowRunEngine workflowRunEngine, TaskRunRepository taskRunRepository) {
         this.stateRunRepository = stateRunRepository;
-        this.taskRunEngine = taskRunEngine;
         this.workflowRunEngine = workflowRunEngine;
         this.taskRunRepository = taskRunRepository;
         System.out.println("Kafka Controller initialized");
@@ -68,14 +66,11 @@ public class KafkaController {
         try{
             ScriptExecutionResult scriptExecutionResult = ScriptExecutionResult.parseFrom(event);
             log.info("Received ScriptExecutionResult from Kafka topic: {}", scriptExecutionResult);
-            StateRun stateRun = stateRunRepository.findById(UUID.fromString(scriptExecutionResult.getStateRunId())).orElse(null);
-            if(stateRun == null){
-                throw new RuntimeException("state run not found");
-            }
-            WorkflowRun workflowRun = stateRun.getTaskRun().getWorkflowRun();
-            WorkflowDefinition workflowDefinition = workflowRun.getWorkflowDefinition();
-            taskRunEngine.update(stateRun.getTaskRun());
-            workflowRunEngine.advanceWorkflow(workflowRun.getId(),false);
+            UUID stateRunId = UUID.fromString(scriptExecutionResult.getStateRunId());
+            // Only the id: the entities must be read after the run is locked, or they may be stale.
+            UUID workflowRunId = stateRunRepository.findWorkflowRunId(stateRunId)
+                    .orElseThrow(() -> new IllegalStateException("state run not found: " + stateRunId));
+            workflowRunEngine.scriptCompleted(workflowRunId, stateRunId, !scriptExecutionResult.getError().isBlank());
         }catch (InvalidProtocolBufferException invalidProtocolBufferException){
             log.error("invalidProtocolBufferException",invalidProtocolBufferException);
             log.error("error at listen_script_completed");
@@ -91,13 +86,10 @@ public class KafkaController {
             groupId = KafkaTopics.TASK_INPUT_PROVIDED + "-automata -group"
     )
     public void listen_input_provided(byte[] event) throws InvalidProtocolBufferException {
-        ProvideInputRequest request = ProvideInputRequest.parseFrom(event);
-        log.info("[HUMAN] Recieved input provided event for {}",request.getTaskRunId());
-        TaskRun taskRun = taskRunRepository.findById(UUID.fromString(request.getTaskRunId())).orElse(null);
-        if(taskRun==null)
-            return;
-        taskRunEngine.update(taskRun);
-        workflowRunEngine.advanceWorkflow(taskRun.getWorkflowRun().getId(),false);
+        UUID taskRunId = UUID.fromString(TaskRunInputProvidedEvent.parseFrom(event).getTaskRunID());
+        log.info("Received input provided event for {}", taskRunId);
+        taskRunRepository.findWorkflowRunId(taskRunId)
+                .ifPresent(workflowRunId -> workflowRunEngine.advanceWorkflow(workflowRunId,false));
     }
 
 }

@@ -47,6 +47,32 @@ class WorkflowDefinitionAssemblerTest {
     }
 
     @Test
+    void assembleWorkflowDefinition_rejectsUnspecifiedRole() {
+        CreateWorkflowDefinitionRequest request = TestFixtures.minimalWorkflowRequest().toBuilder()
+                .clearAuthorizations()
+                .addAuthorizations(com.Orka.apiContract.generated.WorkflowDefinitionAuthorization.newBuilder()
+                        .setUsername("someone")
+                        .setAuthorization(WorkflowDefinitionAuthRole.WORKFLOW_UNSPECIFIED)
+                        .build())
+                .build();
+
+        assertThrows(IllegalArgumentException.class, () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(request));
+    }
+
+    @Test
+    void assembleWorkflowDefinition_rejectsBlankGrantUsername() {
+        CreateWorkflowDefinitionRequest request = TestFixtures.minimalWorkflowRequest().toBuilder()
+                .clearAuthorizations()
+                .addAuthorizations(com.Orka.apiContract.generated.WorkflowDefinitionAuthorization.newBuilder()
+                        .setUsername(" ")
+                        .setAuthorization(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_VIEWER)
+                        .build())
+                .build();
+
+        assertThrows(IllegalArgumentException.class, () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(request));
+    }
+
+    @Test
     void assembleWorkflowDefinition_throwsWhenStartTaskMissing() {
         CreateWorkflowDefinitionRequest request = TestFixtures.minimalWorkflowRequest().toBuilder()
                 .setStartTaskDefinitionName("missingTask")

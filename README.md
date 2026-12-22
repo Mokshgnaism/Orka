@@ -235,6 +235,8 @@ Send either `username` or `email`, together with `password`:
 }
 ```
 
+A request without a password returns `400`.
+
 The login response also sets the `JWT` cookie. Preserve it for subsequent requests:
 
 ```powershell
@@ -260,7 +262,7 @@ The websocket handshake accepts any of the following JWT sources:
 - `JWT` cookie
 - `?token=<jwt>` query parameter
 
-NotificationManager consumes the existing Kafka workflow topics and sends JSON notification envelopes to every connected user with authorization on the affected workflow run, task run, state run, workflow definition, or task definition. It derives recipients from the shared authorization relationships in PostgreSQL; it does not require changes to the existing producers.
+NotificationManager consumes the existing Kafka workflow topics and sends JSON notification envelopes to every connected user who may view the affected workflow run, task run, state run (through its task run), workflow definition, or task definition. It derives recipients from the authorization model in `common-grammar`; it does not require changes to the existing producers.
 
 Clients may also publish a notification over the websocket when the authenticated user is already authorized on the target resource:
 
@@ -394,6 +396,8 @@ curl.exe -b cookies.txt -X POST http://localhost:4536/api/run/provideInput `
   -H "Content-Type: application/json" `
   -d '{"username":"alice","taskRunId":"task-run-id","path":"$.approval","inputVal":"approved"}'
 ```
+
+`provideInput` returns `400` when the path is malformed or the input does not match the state's schema, `404` when the task run has no active state, and `409` when the state is not waiting for input.
 
 For complex Protobuf `google.protobuf.Value` values, use the JSON representation expected by the Protobuf converter and verify the endpoint response in the running service.
 
@@ -550,7 +554,7 @@ Build and install all modules:
 .\mvnw.cmd clean install
 ```
 
-Existing standard test sources are concentrated in the root, DefinitionManager, and AuthorizationManager. Automata, RunManager, RestService, and ScriptExecutor currently have limited or no standard JUnit coverage. The executable examples under `common-grammar/src/main/java/com/Orka/apiTests` are not standard test-source classes and should not be treated as a reliable automated test suite.
+Every service module and common-grammar has JUnit unit tests. They do not start Kafka, PostgreSQL, or Docker, so changes to event flow or script execution should also be tried against running services. The executable examples under `common-grammar/src/main/java/com/Orka/apiTests` are not standard test-source classes and should not be treated as a reliable automated test suite.
 
 Before a change is merged, run the narrowest relevant tests first, then the full reactor build when shared Protobuf, entity, or event contracts change.
 
@@ -586,6 +590,32 @@ Do not edit generated sources under `target/generated-sources` or `target/classe
 
 ### Authorization
 
+Orka answers one question everywhere: may this user perform this action on this resource? The model lives in `common-grammar` under `com.Orka.authorization`, and the full design is in `docs/superpowers/specs/2026-12-21-authorization-model-design.md`.
+
+- **Actions:** `VIEW`, `START_RUN`, `PROVIDE_INPUT`, `MANAGE_ACCESS`.
+- **Resources:** workflow definitions, task definitions, workflow runs, task runs.
+- **Roles** are stored as grant rows on each resource. A user's actions on a resource come from their grants on it and on related resources:
+
+| Grant held | View | Start run | Provide input | Manage access |
+|---|---|---|---|---|
+| Workflow definition `MANAGER` (the creator is always one) | the definition, its task definitions, all of its runs and task runs | yes | no | the definition |
+| Workflow definition `CONFIGURATOR` | the definition and its task definitions | yes | no | no |
+| Workflow definition `VIEWER` | the definition and its task definitions | no | no | no |
+| Task definition `MANAGER` / `CONFIGURATOR` / `VIEWER` | the task definition and its workflow definition | no | no | no |
+| Task definition `CANDIDATE_ASSIGNEE` | the task definition, its workflow definition, and task runs of it | no | task runs of it | no |
+| Workflow run `MANAGER` (the user who started the run is always one) | the run and all its task runs | no | all its task runs | the run |
+| Workflow run `CONFIGURATOR` | the run and all its task runs | no | no | no |
+| Task run `ASSIGNEE` | that task run | no | that task run | no |
+| Task run `VIEWER` | that task run | no | no | no |
+
+- A definition `VIEWER` or `CONFIGURATOR` does **not** see the definition's runs; only definition managers see all runs.
+- Grant lists are returned only to users with `MANAGE_ACCESS`; other viewers get the resource without its grants.
+- Errors: a missing resource, or one the caller may not view, returns `404`. A resource the caller may view but not act on returns `403`. An invalid role or an unknown task name in a request returns `400`.
+- The acting username always comes from the JWT; RestService overwrites any username or creator name in a request body.
+- Notification recipients are the users who may view the resource. Publishing a notification requires view access to it.
+
+Guidelines:
+
 - Enforce authorization in the service that owns the protected resource, not only in the REST facade.
 - Derive the acting username from the authenticated principal where possible; do not trust a request-body username alone.
 - Add tests for owner, authorized user, unauthorized user, missing resource, and cross-user access.
@@ -593,11 +623,19 @@ Do not edit generated sources under `target/generated-sources` or `target/classe
 
 ### Scripts and containers
 
+How a script runs:
+
+- `/orka` is mounted into the container. The state's input is in `/orka/input.json`, and the entry command is run with `sh` from `/orka/command.sh`, so the image must contain `sh`.
+- The script must write valid JSON to `/orka/output.json` and exit with code `0`. Anything else marks the task run `FAILED`.
+- `timeout` is in seconds. `0` or no value means 500 seconds. The container is stopped when the time is up.
+- Declared environment variables take the workflow run's value, or their default when the run has none.
+
+Guidelines:
+
 - Treat image names, commands, environment variables, and output as untrusted input.
 - Apply resource limits, network restrictions, filesystem restrictions, non-root execution, and an explicit allow-list of images and commands before production use.
 - Do not allow the worker to access a host Docker socket without understanding the resulting host-level security risk.
 - Persist and correlate exit code, stdout, stderr, timeout, state-run ID, and failure status.
-- Make the configured script timeout authoritative instead of silently using a hard-coded value.
 
 ### Database and configuration
 
@@ -611,11 +649,10 @@ Do not edit generated sources under `target/generated-sources` or `target/classe
 The following behavior is visible in the current source and should be treated as work remaining, not as a guarantee of the platform:
 
 - AuthorizationManager has an empty application main and no `@SpringBootApplication`. Its Kafka handler parses the workflow-definition event but does not currently invoke the authorization addition service.
-- `AuthAnsweringService` is not annotated as a Spring bean while RunManager constructor-injects it(it uses a local modular auth provisioning service which will be swapped out as soon as the AuthAnsweringService service will be live ).
-- Several authorization methods return `null`; input authorization is disabled in `TaskRunService` ( this was done for testing purposes will be brought back live as soon as possible).
-- ScriptExecutor depends on Docker access and expects the executed container to write `/orka/output.json` (it is the contract).
-- Script execution uses a hard-coded 500-second timeout rather than consistently honoring the Protobuf timeout field.
-- Failed or timed-out script execution does not consistently persist a completed failure record with a state-run ID.
+- Authorization is enforced by the in-process module in `common-grammar` (`com.Orka.authorization`), backed by the shared PostgreSQL grant tables. It has not yet been moved behind the AuthorizationManager service.
+- ScriptExecutor depends on Docker access and expects the executed container to write `/orka/output.json` (it is the contract). See [Scripts and containers](#scripts-and-containers).
+- A failed or timed-out script marks its task run `FAILED`, but the workflow run stays `RUNNING`: no condition can react to a script failure yet.
+- If ScriptExecutor stops while a script is running, that execution stays marked as running and is not resumed.
 - NotificationManager broadcasts to currently connected websocket sessions only; it does not persist notification history.
 - NotificationManager's forgot-password endpoint sends an email link only. It does not create reset tokens or update passwords because no reset-token workflow or schema exists yet.
 - Forgot-password email delivery is disabled unless `MAIL_ENABLED=true` and SMTP settings are provided.

@@ -35,7 +35,7 @@ public class JsonUtility {
             System.out.println("Looking for = " + part);
 
             if(current == null){
-                throw new IllegalArgumentException(jsonPath + " is not a valid json path(wrong fields or more depth)");
+                return null; // the value is not there (yet)
             }
             current = current.get(part);
 

@@ -20,20 +20,15 @@ public class RestRunController {
     }
     @PostMapping("/api/run/startWorkflow")
     public ResponseEntity<StartWorkflowRunResponse> startWorkflow(@RequestBody StartWorkflowRunRequest request) {
-        StartWorkflowRunResponse response = runManagerClient.startWorkflowRun(request);
-        if (!response.getError().isEmpty()) {
-            return ResponseEntity.badRequest().body(response);
-        }
-        return ResponseEntity.ok(response);
+        StartWorkflowRunResponse response = runManagerClient.startWorkflowRun(
+                request.toBuilder().setUsername(currentUser().getUsername()).build());
+        int status = response.hasHttpResponse() ? response.getHttpResponse().getStatusCode() : 200;
+        return ResponseEntity.status(status).body(response);
     }
     @PostMapping("/api/run/provideInput")
     public ResponseEntity<ProtoHttpResponse>provideInput(@RequestBody ProvideInputRequest request){
-        User user = (User) Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getPrincipal();
-        if(user==null || !Objects.equals(user.getUsername(), request.getUsername()))
-            return ResponseEntity.status(401).body(
-                    ProtoHttpResponse.newBuilder().setStatusCode(401).setError("your username does not match with ours.").build()
-            );
-        ProvideInputResponse response = runManagerClient.provideInput(request);
+        ProvideInputResponse response = runManagerClient.provideInput(
+                request.toBuilder().setUsername(currentUser().getUsername()).build());
         return ResponseEntity.status(response.getHttpResponse().getStatusCode()).body(response.getHttpResponse());
     }
 
@@ -81,6 +76,7 @@ public class RestRunController {
         return ResponseEntity.status(statusCode).body(response);
     }
 
+    private static User currentUser() {
+        return (User) Objects.requireNonNull(SecurityContextHolder.getContext().getAuthentication()).getPrincipal();
+    }
 }
-
-// 1) create an input proto . for

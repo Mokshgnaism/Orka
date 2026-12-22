@@ -3,6 +3,11 @@ package com.Orka.service;
 import com.Orka.apiContract.generated.CreateWorkflowDefinitionRequest;
 import com.Orka.apiContract.generated.CreateWorkflowDefinitionResponse;
 import com.Orka.apiContract.generated.GetAllWorkflowDefinitionsResponse;
+import com.Orka.apiContract.generated.WorkflowDefinitionAuthRole;
+import com.Orka.authorization.Action;
+import com.Orka.authorization.AuthorizationService;
+import com.Orka.authorization.ResourceRef;
+import com.Orka.authorization.ResourceType;
 import com.Orka.entities.definition.WorkflowDefinition;
 import com.Orka.publisher.KafkaPublisher;
 import com.Orka.repository.WorkflowDefinitionRepository;
@@ -23,6 +28,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -34,6 +40,9 @@ class DefinitionManagerServiceTest {
     @Mock
     private KafkaPublisher kafkaPublisher;
 
+    @Mock
+    private AuthorizationService authorizationService;
+
     @InjectMocks
     private DefinitionManagerService definitionManagerService;
 
@@ -42,6 +51,22 @@ class DefinitionManagerServiceTest {
     @BeforeEach
     void setUp() {
         validRequest = TestFixtures.minimalWorkflowRequest();
+    }
+
+    @Test
+    void createWorkflowDefinition_answersOnlyAfterCommit() {
+        CapturingObserver<CreateWorkflowDefinitionResponse> observer = new CapturingObserver<>();
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            definitionManagerService.createWorkflowDefinition(validRequest, observer);
+            assertNull(observer.response);
+            verify(kafkaPublisher, never()).publish_workflowDefinitionStarted(any());
+            org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations().forEach(org.springframework.transaction.support.TransactionSynchronization::afterCommit);
+            assertNotNull(observer.response);
+            assertTrue(observer.completed);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
     }
 
     @Test
@@ -75,9 +100,51 @@ class DefinitionManagerServiceTest {
     }
 
     @Test
-    void getAllWorkflowDefinitions_returnsAuthorizedWorkflows() {
+    void createWorkflowDefinition_usesRequestUsernameAsCreator() {
+        CapturingObserver<CreateWorkflowDefinitionResponse> observer = new CapturingObserver<>();
+
+        definitionManagerService.createWorkflowDefinition(
+                validRequest.toBuilder().setUsername("alice").setCreatorName("mallory").build(), observer);
+
+        ArgumentCaptor<WorkflowDefinition> savedCaptor = ArgumentCaptor.forClass(WorkflowDefinition.class);
+        verify(workflowDefinitionRepository).save(savedCaptor.capture());
+        assertEquals("alice", savedCaptor.getValue().getCreatorName());
+    }
+
+    @Test
+    void createWorkflowDefinition_withoutUsernameIsInvalidArgument() {
+        CapturingObserver<CreateWorkflowDefinitionResponse> observer = new CapturingObserver<>();
+
+        definitionManagerService.createWorkflowDefinition(validRequest.toBuilder().clearUsername().build(), observer);
+
+        assertEquals(Status.Code.INVALID_ARGUMENT, ((StatusRuntimeException) observer.error).getStatus().getCode());
+        verify(workflowDefinitionRepository, never()).save(any());
+    }
+
+    @Test
+    void createWorkflowDefinition_withUnspecifiedRoleIsInvalidArgument() {
+        CapturingObserver<CreateWorkflowDefinitionResponse> observer = new CapturingObserver<>();
+        CreateWorkflowDefinitionRequest request = validRequest.toBuilder()
+                .clearAuthorizations()
+                .addAuthorizations(com.Orka.apiContract.generated.WorkflowDefinitionAuthorization.newBuilder()
+                        .setUsername("bob").setAuthorization(WorkflowDefinitionAuthRole.WORKFLOW_UNSPECIFIED))
+                .build();
+
+        definitionManagerService.createWorkflowDefinition(request, observer);
+
+        assertTrue(observer.completedWithError);
+        assertEquals(Status.Code.INVALID_ARGUMENT, ((StatusRuntimeException) observer.error).getStatus().getCode());
+        verify(workflowDefinitionRepository, never()).save(any());
+        verify(kafkaPublisher, never()).publish_workflowDefinitionStarted(any());
+    }
+
+    @Test
+    void getAllWorkflowDefinitions_returnsOnlyVisibleWithoutGrantsForViewer() {
         WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
-        when(workflowDefinitionRepository.findAuthorizedWorkflows("viewer")).thenReturn(List.of(workflow));
+        WorkflowDefinition hidden = TestFixtures.persistedWorkflowDefinition();
+        when(workflowDefinitionRepository.findVisibleCandidates("viewer")).thenReturn(List.of(workflow, hidden));
+        when(authorizationService.filterVisible(eq("viewer"), eq(ResourceType.WORKFLOW_DEFINITION), eq(List.of(workflow, hidden)), any()))
+                .thenReturn(List.of(workflow));
         CapturingObserver<GetAllWorkflowDefinitionsResponse> observer = new CapturingObserver<>();
 
         definitionManagerService.getAllWorkflowDefinitions(observer, "viewer");
@@ -87,12 +154,27 @@ class DefinitionManagerServiceTest {
         assertEquals(1, observer.response.getWorkflowDefinitionsCount());
         assertEquals(workflow.getId().toString(), observer.response.getWorkflowDefinitions(0).getId());
         assertEquals(workflow.getName(), observer.response.getWorkflowDefinitions(0).getName());
-        assertEquals("viewer", observer.response.getWorkflowDefinitions(0).getAuthorizations(0).getUsername());
+        assertEquals(0, observer.response.getWorkflowDefinitions(0).getAuthorizationsCount());
+    }
+
+    @Test
+    void getAllWorkflowDefinitions_showsMappedGrantsToManagers() {
+        WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
+        when(workflowDefinitionRepository.findVisibleCandidates("creator")).thenReturn(List.of(workflow));
+        when(authorizationService.filterVisible(eq("creator"), any(), any(), any())).thenReturn(List.of(workflow));
+        when(authorizationService.can("creator", Action.MANAGE_ACCESS, ResourceRef.workflowDefinition(workflow.getId()))).thenReturn(true);
+        CapturingObserver<GetAllWorkflowDefinitionsResponse> observer = new CapturingObserver<>();
+
+        definitionManagerService.getAllWorkflowDefinitions(observer, "creator");
+
+        var grant = observer.response.getWorkflowDefinitions(0).getAuthorizations(0);
+        assertEquals("viewer", grant.getUsername());
+        assertEquals(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_VIEWER, grant.getAuthorization());
     }
 
     @Test
     void getAllWorkflowDefinitions_emptyList() {
-        when(workflowDefinitionRepository.findAuthorizedWorkflows("nobody")).thenReturn(List.of());
+        when(workflowDefinitionRepository.findVisibleCandidates("nobody")).thenReturn(List.of());
         CapturingObserver<GetAllWorkflowDefinitionsResponse> observer = new CapturingObserver<>();
 
         definitionManagerService.getAllWorkflowDefinitions(observer, "nobody");

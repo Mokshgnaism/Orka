@@ -5,6 +5,7 @@ package orka.api;
 import "task_definition.proto";
 import "variable.proto";
 import "common.proto";
+import "httpResponse.proto";
 option java_package = "com.Orka.apiContract.generated";
 option java_multiple_files = true;
 
@@ -30,4 +31,5 @@ message StartWorkflowRunRequest{
 message StartWorkflowRunResponse{
   string id=1;
   string error=2;
+  ProtoHttpResponse http_response=3;
 }

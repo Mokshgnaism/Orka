@@ -16,6 +16,8 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
+// Several services write different columns of this row; never write back unchanged (stale) ones.
+@org.hibernate.annotations.DynamicUpdate
 public class TaskRun {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

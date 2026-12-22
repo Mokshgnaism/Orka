@@ -11,6 +11,11 @@ import java.util.List;
 import java.util.UUID;
 @Repository
 public interface WorkflowRunRepository extends JpaRepository<WorkflowRun, UUID> {
+    /** Locks the run so that events for the same run are processed one at a time. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT wr FROM WorkflowRun wr WHERE wr.id = :id")
+    java.util.Optional<WorkflowRun> findByIdForUpdate(@Param("id") UUID id);
+
     @Query("""
 SELECT DISTINCT wr
 FROM WorkflowRun wr
@@ -19,6 +24,7 @@ LEFT JOIN wr.authorizations runAuth
 LEFT JOIN wd.authorizationList defAuth
 WHERE runAuth.username = :username
    OR defAuth.username = :username
+   OR wd.creatorName = :username
 """)
     List<WorkflowRun>findAuthorizedWorkflowRuns(@Param("username")String username);
 }

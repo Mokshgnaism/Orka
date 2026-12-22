@@ -38,7 +38,10 @@ public class ScriptExecution {
 
     private Integer exitCode;
 
+    @Column(columnDefinition = "text")
+
     private String stdout;
+    @Column(columnDefinition = "text")
     private String stderr;
 
     public ScriptExecution() {

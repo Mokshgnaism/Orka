@@ -1,18 +1,27 @@
 package com.Orka.service;
 
 import com.Orka.apiContract.generated.StateRunStartedEvent;
+import com.Orka.constants.ExecutionContract;
 import com.Orka.docker.DockerScriptExecutor;
-import com.Orka.entities.definition.StateDefinition;
+import com.Orka.docker.ScriptJob;
+import com.Orka.docker.ScriptOutcome;
+import com.Orka.entities.definition.ScriptDefinition;
 import com.Orka.entities.runtime.ScriptExecution;
 import com.Orka.entities.runtime.StateRun;
+import com.Orka.entities.runtime.WorkflowRun;
+import com.Orka.internal.VariableDefinition;
 import com.Orka.repository.ScriptExecutionRepository;
 import com.Orka.repository.StateRunRepository;
-import jakarta.transaction.Transactional;
+import com.Orka.util.AfterCommit;
+import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 
@@ -22,75 +31,93 @@ import java.util.concurrent.ExecutorService;
 public class ScriptRunner {
     private final StateRunRepository stateRunRepository;
     private final ScriptExecutionRepository scriptExecutionRepository;
-    private  final DockerScriptExecutor scriptDockerScriptExecutor;
+    private final DockerScriptExecutor dockerScriptExecutor;
+    private final ScriptCompletionService scriptCompletionService;
     private final ExecutorService executorService;
-    public ScriptRunner(StateRunRepository stateRunRepository, ScriptExecutionRepository scriptExecutionRepository, DockerScriptExecutor dockerScriptExecutor, ExecutorService executorService) {
+
+    public ScriptRunner(StateRunRepository stateRunRepository, ScriptExecutionRepository scriptExecutionRepository,
+                        DockerScriptExecutor dockerScriptExecutor, ScriptCompletionService scriptCompletionService,
+                        ExecutorService executorService) {
         this.stateRunRepository = stateRunRepository;
         this.scriptExecutionRepository = scriptExecutionRepository;
-        this.scriptDockerScriptExecutor = dockerScriptExecutor;
+        this.dockerScriptExecutor = dockerScriptExecutor;
+        this.scriptCompletionService = scriptCompletionService;
         this.executorService = executorService;
     }
 
-    public  void detectAndStartScript(StateRunStartedEvent stateRunStartedEvent) {
-        Optional<StateRun> stateRunOptional = stateRunRepository.findById(UUID.fromString(stateRunStartedEvent.getId()));
-        if(stateRunOptional.isEmpty()) {
-            log.error("State Run Not Found for event {}", stateRunStartedEvent);
+    public void detectAndStartScript(StateRunStartedEvent event) {
+        StateRun stateRun = stateRunRepository.findById(UUID.fromString(event.getId())).orElse(null);
+        if (stateRun == null) {
+            log.error("State run not found for event {}", event);
             return;
         }
-        StateRun stateRun = stateRunOptional.get();
-        log.info("State Run Started Event Received: {}", stateRun);
-        if(stateRun.getStateDefinition().getScriptDefinition()==null){
-            log.info("script definition not present [human task]");
+        ScriptDefinition definition = stateRun.getStateDefinition().getScriptDefinition();
+        if (definition == null) {
+            log.info("State run {} has no script [human task]", stateRun.getId());
             return;
         }
-        StateDefinition def = stateRun.getStateDefinition();
-
-        log.info("StateRun        : {}", stateRun.getId());
-        log.info("StateDefinition : {}", def.getId());
-        log.info("State name      : {}", def.getName());
-
-        if (def.getScriptDefinition() != null) {
-            log.info("Script id       : {}", def.getScriptDefinition().getId());
-            log.info("Script name     : {}", def.getScriptDefinition().getScriptName());
-        }
-        log.info("script definition present [automated task]");
-        Optional<ScriptExecution> presentScriptExecution = scriptExecutionRepository.findByStateRun_Id(stateRun.getId());
-        ScriptExecution scriptExecution;
-        scriptExecution = presentScriptExecution.orElseGet(ScriptExecution::new);
-//        idempotent
-        scriptExecution.setScriptDefinition(stateRun.getStateDefinition().getScriptDefinition());
-        scriptExecution.setStateRun(stateRun);
-//        idempotent
-        if(scriptExecution.getAttemptNumber()==null){
-            scriptExecution.setAttemptNumber(1);
-        }else{
-            scriptExecution.setAttemptNumber(scriptExecution.getAttemptNumber()+1);
-        }
-        if(scriptExecution.getCompletedAt()!=null){
-//            TODO : use a notification to notify user
-            log.warn("task stuck in same state [notify user]");
+        // Kafka may deliver the event twice; a script runs once per state run.
+        if (scriptExecutionRepository.findByStateRun_Id(stateRun.getId()).isPresent()) {
+            log.warn("Script for state run {} was already started; ignoring the event", stateRun.getId());
             return;
         }
-        if(scriptExecution.isRunning()){
-            log.info("script execution already running");
-            return;
-        }
-//        TODO : DEADLOCK CHANCE reduced but not ZERO use proper lock system . nope this is a mistake from our side
-//        this is a transactional thing so we might need to have this properly divided .
-        scriptExecution.setRunning(true);
 
-//        since we are doing an async submission and we already have a good backoff
-//        right now if the virtual thread pool dies due to some reason . the kafka event is consumed so we cannot depend on kafka to make consistency
-//        we need some more safety for it . like whenever it is started we nee
-//        TODO : consistency proof .
-        scriptExecutionRepository.save(scriptExecution);
+        ScriptExecution execution = new ScriptExecution();
+        execution.setScriptDefinition(definition);
+        execution.setStateRun(stateRun);
+        execution.setAttemptNumber(1);
+        execution.setRunning(true);
+        execution.setStartedAt(Instant.now());
+        execution = scriptExecutionRepository.save(execution);
 
-        if(scriptExecution.getStartedAt()==null){
-            scriptExecution.setStartedAt(Instant.now());
+        ScriptJob job = new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
+                definition.getEntryCommand(), environment(definition, stateRun.getTaskRun().getWorkflowRun()),
+                stateRun.getInput(), timeout(definition.getTimeout()));
+        // The other thread updates the execution row, so it must be committed first.
+        AfterCommit.run(() -> executorService.submit(() -> run(job)));
+    }
+
+    private void run(ScriptJob job) {
+        try {
+            scriptCompletionService.complete(job, dockerScriptExecutor.execute(job));
+        } catch (Exception e) {
+            log.error("Could not store the result of script execution {} (state run {})", job.executionId(), job.stateRunId(), e);
+            // Report it as failed rather than leaving the task running forever.
+            scriptCompletionService.complete(job, ScriptOutcome.failure("the script's result could not be stored"));
         }
-        executorService.submit(
-                ()-> scriptDockerScriptExecutor.executeScript(scriptExecution)
-        );
-        return ;
+    }
+
+    static Duration timeout(Integer seconds) {
+        return Duration.ofSeconds(seconds == null || seconds <= 0 ? ExecutionContract.DEFAULT_TIMEOUT_SECONDS : seconds);
+    }
+
+    /** The run's value of each declared variable, or its default when the run has none. */
+    static Map<String, String> environment(ScriptDefinition definition, WorkflowRun run) {
+        Map<String, String> environment = new LinkedHashMap<>();
+        if (definition.getEnvironmentVariables() == null) {
+            return environment;
+        }
+        for (VariableDefinition variable : definition.getEnvironmentVariables()) {
+            JsonNode value = run.getVariables() == null ? null : run.getVariables().stream()
+                    .filter(candidate -> variable.getName().equals(candidate.getName()))
+                    .map(candidate -> candidate.getValue())
+                    .filter(java.util.Objects::nonNull)
+                    .findFirst().orElse(null);
+            if (value == null) {
+                value = variable.getDefaultValue();
+            }
+            if (value != null && !value.isNull()) {
+                environment.put(variable.getName(), text(value));
+            }
+        }
+        return environment;
+    }
+
+    private static String text(JsonNode value) {
+        // Protobuf numbers are doubles: 100 is stored as 100.0, but a script expects 100.
+        if (value.isNumber() && value.decimalValue().stripTrailingZeros().scale() <= 0) {
+            return value.decimalValue().toBigInteger().toString();
+        }
+        return value.isValueNode() ? value.asText() : value.toString();
     }
 }

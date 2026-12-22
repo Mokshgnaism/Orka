@@ -1,5 +1,6 @@
 package com.Orka.service;
 
+import com.Orka.entities.definition.InputDefinition;
 import com.Orka.entities.bindings.InputBinding;
 import com.Orka.entities.condition.EvaluationContext;
 import com.Orka.entities.runtime.StateRun;
@@ -13,17 +14,18 @@ import java.util.List;
 @Service
 public class StateRunEngine {
     public void updateInput(StateRun stateRun){
-        JsonNode input = stateRun.getInput();
+        InputDefinition inputDefinition = stateRun.getStateDefinition().getInputDefinition();
+        if(inputDefinition == null || inputDefinition.getBindings() == null)
+            return;
         WorkflowRun workflowRun = stateRun.getTaskRun().getWorkflowRun();
         EvaluationContext evaluationContext = new EvaluationContext(workflowRun,workflowRun.getWorkflowDefinition());
-        if(stateRun.getStateDefinition().getInputDefinition().getBindings()==null){
-            stateRun.getStateDefinition().getInputDefinition().setBindings(new ArrayList<>());
-        }
-        List<InputBinding>inputBindings = stateRun.getStateDefinition().getInputDefinition().getBindings();
-        for (InputBinding inputBinding : inputBindings) {
-            String destinationPath = inputBinding.getDestinationJsonPath();
+        JsonNode input = stateRun.getInput() == null ? null : stateRun.getInput().deepCopy();
+        for (InputBinding inputBinding : inputDefinition.getBindings()) {
             JsonNode value = inputBinding.getSource().getValue(evaluationContext);
-            input = JsonUtility.setValue(input,destinationPath,value);
+            // The source is not available yet; do not overwrite existing input with null.
+            if(value == null)
+                continue;
+            input = JsonUtility.setValue(input,inputBinding.getDestinationJsonPath(),value);
         }
         stateRun.setInput(input);
     }

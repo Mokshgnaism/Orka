@@ -28,7 +28,7 @@ public class ScriptDefinition {
 
     String entryCommand;
 
-    Integer timeout ; // in milliseconds
+    Integer timeout ; // in seconds; null or 0 means the ScriptExecutor default
 
     @ManyToMany(cascade = {CascadeType.DETACH, CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REFRESH})
     @JoinTable(

@@ -5,9 +5,7 @@ import com.Orka.apiContract.generated.ProvideInputResponse;
 import com.Orka.apiContract.generated.StartWorkflowRunRequest;
 import com.Orka.apiContract.generated.StartWorkflowRunResponse;
 import com.Orka.apiContract.generated.services.RunManagerGrpc;
-import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.service.TaskRunService;
-import com.Orka.service.publisher.WorkflowEventPublisher;
 import com.Orka.service.WorkflowRunService;
 import io.grpc.stub.StreamObserver;
 import lombok.extern.slf4j.Slf4j;
@@ -16,13 +14,10 @@ import org.springframework.grpc.server.service.GrpcService;
 @Slf4j
 public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
     private final WorkflowRunService workflowRunService;
-    private final WorkflowEventPublisher workflowEventPublisher;
     private final TaskRunService taskRunService;
 
-
-    public RunManagerServiceImpl(WorkflowRunService workflowRunService, WorkflowEventPublisher workflowEventPublisher, TaskRunService taskRunService) {
+    public RunManagerServiceImpl(WorkflowRunService workflowRunService, TaskRunService taskRunService) {
         this.workflowRunService = workflowRunService;
-        this.workflowEventPublisher = workflowEventPublisher;
         this.taskRunService = taskRunService;
     }
 
@@ -31,22 +26,7 @@ public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
                                  StreamObserver<StartWorkflowRunResponse> responseObserver) {
 
         try {
-
-            log.info("Received request");
-
-            WorkflowRun workflowRun =
-                    workflowRunService.startWorkflowRun(request);
-            if(workflowRun!=null){
-                workflowEventPublisher.publish_workflow_created_event(workflowRun.getId());
-            }
-//            not handled the `not found case` well.
-//            TODO : eliminate the possibility of the NPE
-//            need to have the http response for this as well.
-            responseObserver.onNext(
-                    StartWorkflowRunResponse.newBuilder()
-                            .setId(workflowRun.getId().toString())
-                            .build());
-
+            responseObserver.onNext(workflowRunService.startWorkflowRun(request));
             responseObserver.onCompleted();
 
         } catch (Exception e) {
@@ -70,17 +50,14 @@ public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
 
     @Override
     public void getAllWorkflowRuns(GetAllWorkflowRunsRequest request, StreamObserver<GetAllWorkflowRunsResponse> responseObserver) {
-        GetAllWorkflowRunsResponse response = null;
         try{
-            response = workflowRunService.getAllWorkflowRuns(request.getUsername());
+            responseObserver.onNext(workflowRunService.getAllWorkflowRuns(request.getUsername()));
+            responseObserver.onCompleted();
         }
         catch (Exception e){
-            e.printStackTrace();
-            log.error(e.getMessage());
+            log.error(e.getMessage(), e);
             responseObserver.onError(e);
         }
-        responseObserver.onNext(response);
-        responseObserver.onCompleted();
     }
 
 

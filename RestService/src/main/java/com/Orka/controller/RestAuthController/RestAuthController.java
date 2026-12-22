@@ -57,6 +57,12 @@ public class RestAuthController {
                 return ResponseEntity.badRequest().body(protoHttpResponse);
 
             }
+            if(password == null || password.isEmpty()){
+                ProtoHttpResponse protoHttpResponse = ProtoHttpResponse.newBuilder().
+                        setStatusCode(HttpStatus.BAD_REQUEST.value()).
+                        setError("password is required").build();
+                return ResponseEntity.badRequest().body(protoHttpResponse);
+            }
                 user = findUser(loginRequestDTO);
                 if(user==null){
                     ProtoHttpResponse protoHttpResponse = ProtoHttpResponse.newBuilder().
@@ -72,7 +78,9 @@ public class RestAuthController {
                             setError("wrong credentials").build();
                     return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(protoHttpResponse);
                 }
-                return getJwtCookie(email,username);
+                // Use the stored identity, not the request's: a login by email alone would otherwise
+                // issue a token with no username, and every later request would have no identity.
+                return getJwtCookie(user.getEmail(),user.getUsername());
         }
 //        Oauth2 login it will set email and username both
         Optional<User> existingUser = userRepository.findByEmailAndUsername(user.getEmail(),user.getUsername());

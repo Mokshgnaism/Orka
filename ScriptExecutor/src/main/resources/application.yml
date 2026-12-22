@@ -1,8 +1,4 @@
 spring:
-  grpc:
-    server:
-      port: 7070
-
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
     username: postgres
@@ -13,7 +9,12 @@ spring:
       minimum-idle: 2
       auto-commit: false
 
+  sql:
+    init:
+      mode: always # runs schema.sql
+
   jpa:
+    defer-datasource-initialization: true # after Hibernate has created the tables
     hibernate:
       ddl-auto: update
 

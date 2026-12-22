@@ -1,74 +1,46 @@
 package com.Orka.notification.service;
 
-import com.Orka.entities.authorization.TaskDefinitionAuthorization;
-import com.Orka.entities.authorization.TaskRunAuthorization;
-import com.Orka.entities.authorization.WorkflowDefinitionAuthorization;
-import com.Orka.entities.authorization.WorkflowRunAuthorization;
-import com.Orka.entities.definition.TaskDefinition;
-import com.Orka.entities.definition.WorkflowDefinition;
-import com.Orka.entities.runtime.StateRun;
-import com.Orka.entities.runtime.TaskRun;
-import com.Orka.entities.runtime.WorkflowRun;
+import com.Orka.authorization.Action;
+import com.Orka.authorization.AuthorizationService;
+import com.Orka.authorization.ResourceRef;
 import com.Orka.notification.model.NotificationScope;
 import com.Orka.repository.StateRunRepository;
-import com.Orka.repository.TaskDefinitionRepository;
-import com.Orka.repository.TaskRunRepository;
 import com.Orka.repository.UserRepository;
-import com.Orka.repository.WorkflowDefinitionRepository;
-import com.Orka.repository.WorkflowRunRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * Decides who receives a notification and who may publish one. Both answers come from the
+ * authorization model: recipients are the users who may VIEW the resource, and publishing
+ * requires VIEW on it. USER scope is a direct message to one existing user.
+ */
 @Service
 public class RecipientResolver {
-    private final WorkflowRunRepository workflowRunRepository;
-    private final TaskRunRepository taskRunRepository;
+    private final AuthorizationService authorizationService;
     private final StateRunRepository stateRunRepository;
-    private final WorkflowDefinitionRepository workflowDefinitionRepository;
-    private final TaskDefinitionRepository taskDefinitionRepository;
     private final UserRepository userRepository;
 
     public RecipientResolver(
-            WorkflowRunRepository workflowRunRepository,
-            TaskRunRepository taskRunRepository,
+            AuthorizationService authorizationService,
             StateRunRepository stateRunRepository,
-            WorkflowDefinitionRepository workflowDefinitionRepository,
-            TaskDefinitionRepository taskDefinitionRepository,
             UserRepository userRepository) {
-        this.workflowRunRepository = workflowRunRepository;
-        this.taskRunRepository = taskRunRepository;
+        this.authorizationService = authorizationService;
         this.stateRunRepository = stateRunRepository;
-        this.workflowDefinitionRepository = workflowDefinitionRepository;
-        this.taskDefinitionRepository = taskDefinitionRepository;
         this.userRepository = userRepository;
     }
 
     @Transactional(readOnly = true)
     public Set<String> resolve(NotificationScope scope, UUID resourceId, String recipientUsername) {
-        return switch (scope) {
-            case WORKFLOW_RUN -> workflowRunRepository.findById(resourceId)
-                    .map(this::workflowRunRecipients)
-                    .orElseGet(Set::of);
-            case TASK_RUN -> taskRunRepository.findById(resourceId)
-                    .map(this::taskRunRecipients)
-                    .orElseGet(Set::of);
-            case STATE_RUN -> stateRunRepository.findById(resourceId)
-                    .map(this::stateRunRecipients)
-                    .orElseGet(Set::of);
-            case WORKFLOW_DEFINITION -> workflowDefinitionRepository.findById(resourceId)
-                    .map(this::workflowDefinitionRecipients)
-                    .orElseGet(Set::of);
-            case TASK_DEFINITION -> taskDefinitionRepository.findById(resourceId)
-                    .map(this::taskDefinitionRecipients)
-                    .orElseGet(Set::of);
-            case USER -> resolveSingleUser(recipientUsername);
-        };
+        if (scope == NotificationScope.USER) {
+            return resolveSingleUser(recipientUsername);
+        }
+        return resourceRef(scope, resourceId)
+                .map(ref -> authorizationService.usersWith(Action.VIEW, ref))
+                .orElseGet(Set::of);
     }
 
     @Transactional(readOnly = true)
@@ -76,59 +48,29 @@ public class RecipientResolver {
         if (username == null || username.isBlank()) {
             return false;
         }
-
         if (scope == NotificationScope.USER) {
             return username.equals(recipientUsername);
         }
-
-        return resolve(scope, resourceId, recipientUsername).contains(username);
+        return resourceRef(scope, resourceId)
+                .map(ref -> authorizationService.can(username, Action.VIEW, ref))
+                .orElse(false);
     }
 
-    private Set<String> workflowRunRecipients(WorkflowRun workflowRun) {
-        Set<String> recipients = new HashSet<>();
-        addWorkflowRunAuth(recipients, workflowRun);
-        addWorkflowDefinitionAuth(recipients, workflowRun.getWorkflowDefinition());
-        addWorkflowCreator(recipients, workflowRun.getWorkflowDefinition());
-        addTaskRunAuth(recipients, workflowRun.getTaskRuns());
-        addTaskDefinitionAuthFromTaskRuns(recipients, workflowRun.getTaskRuns());
-        return recipients;
-    }
-
-    private Set<String> taskRunRecipients(TaskRun taskRun) {
-        Set<String> recipients = new HashSet<>();
-        addTaskRunAuth(recipients, List.of(taskRun));
-        addTaskDefinitionAuth(recipients, taskRun.getTaskDefinition());
-        if (taskRun.getWorkflowRun() != null) {
-            addWorkflowRunAuth(recipients, taskRun.getWorkflowRun());
-            addWorkflowDefinitionAuth(recipients, taskRun.getWorkflowRun().getWorkflowDefinition());
-            addWorkflowCreator(recipients, taskRun.getWorkflowRun().getWorkflowDefinition());
+    /** The resource a scoped notification is about; a state run is governed by its task run. */
+    private Optional<ResourceRef> resourceRef(NotificationScope scope, UUID resourceId) {
+        if (resourceId == null) {
+            return Optional.empty();
         }
-        return recipients;
-    }
-
-    private Set<String> stateRunRecipients(StateRun stateRun) {
-        if (stateRun.getTaskRun() == null) {
-            return Set.of();
-        }
-        return taskRunRecipients(stateRun.getTaskRun());
-    }
-
-    private Set<String> workflowDefinitionRecipients(WorkflowDefinition workflowDefinition) {
-        Set<String> recipients = new HashSet<>();
-        addWorkflowDefinitionAuth(recipients, workflowDefinition);
-        addWorkflowCreator(recipients, workflowDefinition);
-        if (workflowDefinition.getTasks() != null) {
-            workflowDefinition.getTasks().forEach(taskDefinition -> addTaskDefinitionAuth(recipients, taskDefinition));
-        }
-        return recipients;
-    }
-
-    private Set<String> taskDefinitionRecipients(TaskDefinition taskDefinition) {
-        Set<String> recipients = new HashSet<>();
-        addTaskDefinitionAuth(recipients, taskDefinition);
-        addWorkflowDefinitionAuth(recipients, taskDefinition.getWorkflowDefinition());
-        addWorkflowCreator(recipients, taskDefinition.getWorkflowDefinition());
-        return recipients;
+        return switch (scope) {
+            case WORKFLOW_RUN -> Optional.of(ResourceRef.workflowRun(resourceId));
+            case TASK_RUN -> Optional.of(ResourceRef.taskRun(resourceId));
+            case WORKFLOW_DEFINITION -> Optional.of(ResourceRef.workflowDefinition(resourceId));
+            case TASK_DEFINITION -> Optional.of(ResourceRef.taskDefinition(resourceId));
+            case STATE_RUN -> stateRunRepository.findById(resourceId)
+                    .filter(stateRun -> stateRun.getTaskRun() != null && stateRun.getTaskRun().getId() != null)
+                    .map(stateRun -> ResourceRef.taskRun(stateRun.getTaskRun().getId()));
+            case USER -> Optional.empty();
+        };
     }
 
     private Set<String> resolveSingleUser(String recipientUsername) {
@@ -138,67 +80,5 @@ public class RecipientResolver {
         return userRepository.findByUsername(recipientUsername).isPresent()
                 ? Set.of(recipientUsername)
                 : Set.of();
-    }
-
-    private void addWorkflowRunAuth(Set<String> recipients, WorkflowRun workflowRun) {
-        if (workflowRun == null || workflowRun.getAuthorizations() == null) {
-            return;
-        }
-        workflowRun.getAuthorizations().stream()
-                .map(WorkflowRunAuthorization::getUsername)
-                .forEach(username -> addUsername(recipients, username));
-    }
-
-    private void addTaskRunAuth(Set<String> recipients, Collection<TaskRun> taskRuns) {
-        if (taskRuns == null) {
-            return;
-        }
-        for (TaskRun taskRun : taskRuns) {
-            if (taskRun == null || taskRun.getAuthorizations() == null) {
-                continue;
-            }
-            taskRun.getAuthorizations().stream()
-                    .map(TaskRunAuthorization::getUsername)
-                    .forEach(username -> addUsername(recipients, username));
-        }
-    }
-
-    private void addWorkflowDefinitionAuth(Set<String> recipients, WorkflowDefinition workflowDefinition) {
-        if (workflowDefinition == null || workflowDefinition.getAuthorizationList() == null) {
-            return;
-        }
-        workflowDefinition.getAuthorizationList().stream()
-                .map(WorkflowDefinitionAuthorization::getUsername)
-                .forEach(username -> addUsername(recipients, username));
-    }
-
-    private void addWorkflowCreator(Set<String> recipients, WorkflowDefinition workflowDefinition) {
-        if (workflowDefinition != null) {
-            addUsername(recipients, workflowDefinition.getCreatorName());
-        }
-    }
-
-    private void addTaskDefinitionAuthFromTaskRuns(Set<String> recipients, Collection<TaskRun> taskRuns) {
-        if (taskRuns == null) {
-            return;
-        }
-        taskRuns.stream()
-                .map(TaskRun::getTaskDefinition)
-                .forEach(taskDefinition -> addTaskDefinitionAuth(recipients, taskDefinition));
-    }
-
-    private void addTaskDefinitionAuth(Set<String> recipients, TaskDefinition taskDefinition) {
-        if (taskDefinition == null || taskDefinition.getAuthorizations() == null) {
-            return;
-        }
-        taskDefinition.getAuthorizations().stream()
-                .map(TaskDefinitionAuthorization::getUsername)
-                .forEach(username -> addUsername(recipients, username));
-    }
-
-    private void addUsername(Set<String> recipients, String username) {
-        if (username != null && !username.isBlank()) {
-            recipients.add(username);
-        }
     }
 }

@@ -13,6 +13,8 @@ import java.util.UUID;
 
 @Getter
 @Entity
+// Several services write different columns of this row; never write back unchanged (stale) ones.
+@org.hibernate.annotations.DynamicUpdate
 @AllArgsConstructor
 @NoArgsConstructor
 @Setter

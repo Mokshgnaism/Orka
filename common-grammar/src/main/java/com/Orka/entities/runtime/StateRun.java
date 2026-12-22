@@ -16,6 +16,8 @@ import java.util.UUID;
 @NoArgsConstructor
 @Builder
 @Entity
+// Several services write different columns of this row; never write back unchanged (stale) ones.
+@org.hibernate.annotations.DynamicUpdate
 public class StateRun {
 
     @Id

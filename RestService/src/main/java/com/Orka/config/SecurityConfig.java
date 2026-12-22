@@ -35,7 +35,8 @@ public class SecurityConfig {
                         )
                 ).cors(Customizer.withDefaults())
                 .authorizeHttpRequests(
-                        auth->auth.requestMatchers("/api/auth/**").permitAll()
+                        // /error must be reachable, or every unhandled exception is reported as 403.
+                        auth->auth.requestMatchers("/api/auth/**", "/error").permitAll()
                                 .anyRequest().authenticated()
                 )
                 .addFilterBefore(

@@ -17,4 +17,17 @@ public interface WorkflowDefinitionRepository extends JpaRepository<WorkflowDefi
     WHERE auth.username = :username
     """)
     List<WorkflowDefinition> findAuthorizedWorkflows(@Param("username") String username);
+
+    /** Superset of definitions a user may see; callers must still filter through AuthorizationService. */
+    @Query("""
+    SELECT DISTINCT wd
+    FROM WorkflowDefinition wd
+    LEFT JOIN wd.authorizationList auth
+    LEFT JOIN wd.tasks td
+    LEFT JOIN td.authorizations tdAuth
+    WHERE wd.creatorName = :username
+       OR auth.username = :username
+       OR tdAuth.username = :username
+    """)
+    List<WorkflowDefinition> findVisibleCandidates(@Param("username") String username);
 }
