@@ -91,6 +91,12 @@ export const secrets = async (): Promise<SecretItem[]> => (await call('/api/secr
 export const saveSecret = (name: string, value: string) => call(`/api/secrets/${encodeURIComponent(name)}`, { value }, 'PUT');
 export const deleteSecret = (name: string) => call(`/api/secrets/${encodeURIComponent(name)}`, undefined, 'DELETE');
 
+// ---- tokens for programs ----
+export interface TokenItem { id: string; name: string; expiresAt: string; lastUsedAt: string }
+export const tokens = async (): Promise<TokenItem[]> => (await call('/api/tokens')).tokens ?? [];
+export const createToken = async (name: string, days: number): Promise<string> => (await call('/api/tokens', { name, days })).token;
+export const deleteToken = (id: string) => call(`/api/tokens/${id}`, undefined, 'DELETE');
+
 // ---- drafts ----
 export interface DraftItem { id: string; name: string; updatedAt: string }
 export const drafts = async (): Promise<DraftItem[]> => (await call('/api/drafts')).drafts ?? [];

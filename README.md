@@ -152,7 +152,7 @@ To send real email, fill in the `MAIL_*` lines in `orka.env` and start again. `s
 | A task of a run | What went in and came out, and the log of its scripts, also while they run |
 | Runs, Tasks, Definitions | Lists over all workflows |
 | Builder | Draw a workflow |
-| Alerts, Settings | What happened, whether Orka may email you about it, secrets for your scripts, and light or dark colours |
+| Alerts, Settings | What happened, whether Orka may email you about it, secrets for your scripts, tokens for programs, and light or dark colours |
 
 Publishing a workflow again under the same name makes a new version of it. Pause and schedule belong to the workflow and stay.
 
@@ -299,6 +299,16 @@ The authenticated username must match the username supplied by the request where
 
 Do not treat the empty arrays and conditions above as a complete valid business workflow. The exact nested structure is specified by the task, state, variable, input/output, data-reference, and condition Protobuf files.
 
+#### From a program
+
+Create a token under Settings and send it along. It acts as whoever made it, for `/api/run/**`, `/api/definition/**` and `/create/**` only, until it ends or is deleted. Only a hash of it is stored.
+
+```bash
+curl -X POST http://localhost:8080/api/run/startWorkflow \
+  -H "Authorization: Bearer $ORKA_TOKEN" -H "Content-Type: application/json" \
+  -d '{"id": "<workflow definition id>", "variables": {"LIMIT": 5}}'
+```
+
 #### List workflow definitions
 
 `POST /api/definition/workflowdefinitions`
@@ -343,6 +353,7 @@ All run routes require the `JWT_COOKIE` cookie.
 | `POST` | `/api/run/task/{id}/retry` | Do the state a task halted in again; a failed run goes on. For the managers of the run |
 | `PUT` | `/api/run/task/{id}/assignees` | Give a task to `{"assignees": ["bob"]}` and nobody else. For the managers of the run |
 | `GET` | `/api/run/task/{id}/logs` | Every try of the task's scripts with what it printed, also while it runs |
+| `GET`, `POST`, `DELETE` | `/api/tokens`, `/api/tokens/{id}` | One's own tokens for programs. `POST` takes `{"name", "days"}` and answers with the token, once |
 | `GET`, `PUT`, `DELETE` | `/api/secrets`, `/api/secrets/{name}` | One's own secrets for scripts. `PUT` takes `{"value"}`; `GET` only gives names |
 | `GET`, `PUT`, `DELETE` | `/api/drafts`, `/api/drafts/{id}` | One's own drafts: `{"name", "document"}`, with an id chosen by the client |
 | `GET` | `/api/users?q=` | Up to 8 usernames that begin with the text |

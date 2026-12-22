@@ -1,6 +1,6 @@
 import { X } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { deleteSecret, saveSecret, saveSettings, secrets } from '../api';
+import { createToken, deleteSecret, deleteToken, saveSecret, saveSettings, secrets, tokens } from '../api';
 import { useLive } from '../live';
 import { navigate } from '../router';
 import { useSession } from '../session';
@@ -29,16 +29,62 @@ export function Settings() {
             <span>Email me when a task is given to me, and when a workflow I started stops before its end<span className="block text-muted">Sign-in codes are always sent.</span></span></label>
         </Setting>
         <Setting title="Secrets for scripts"><Secrets /></Setting>
+        <Setting title="Tokens for programs"><Tokens /></Setting>
         <Setting title="Colours"><div className="w-fit"><Choices label="Colours" value={theme} options={[['light', 'Light'], ['dark', 'Dark']]} onChange={(v) => { if (v !== theme) toggleTheme(); }} /></div></Setting>
       </div>
     </Page>
   );
 }
 
+/** Asks once more before it deletes. */
+function Delete({ name, onDelete }: { name: string; onDelete: () => void }) {
+  const [asking, setAsking] = useState(false);
+  return asking
+    ? <button type="button" autoFocus className="btn py-1! text-[13px]" style={{ color: 'var(--failed)' }} onBlur={() => setAsking(false)} onClick={onDelete}>Delete it</button>
+    : <button type="button" className="btn p-1.5" aria-label={`Delete ${name}`} title="Delete" onClick={() => setAsking(true)}><X size={14} /></button>;
+}
+
+function Tokens() {
+  const { data, problem, reload } = useLive(tokens);
+  const [message, setMessage] = useState<string | null>(null);
+  const [made, setMade] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const create = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const form = e.currentTarget, values = new FormData(form);
+    void createToken(String(values.get('name')), Number(values.get('days'))).then((token) => { form.reset(); setMessage(null); setCopied(false); setMade(token); reload(); }, (error: Error) => setMessage(error.message));
+  };
+  return (
+    <>
+      <p className="text-muted">With a token, a program can do in your name what you can do with workflows, runs and tasks. It sends the token in the header <code className="font-mono text-[13px]">Authorization: Bearer</code>. Keep it like a password.</p>
+      {made && (
+        <div role="status" className="space-y-2 rounded-md border border-line p-3">
+          <p className="font-medium">Copy the token now. It is not shown again.</p>
+          <div className="flex gap-2"><input className="field font-mono text-[13px]" readOnly aria-label="New token" value={made} onFocus={(e) => e.target.select()} />
+            <button type="button" className="btn btn-line" onClick={() => void navigator.clipboard.writeText(made).then(() => setCopied(true), () => setMessage('The browser does not allow copying. Select the token and copy it yourself.'))}>{copied ? 'Copied' : 'Copy'}</button>
+            <button type="button" className="btn" onClick={() => setMade(null)}>Done</button></div>
+        </div>
+      )}
+      {!data ? problem && <p role="alert">{problem}</p> : data.length > 0 && (
+        <ul aria-label="Your tokens" className="divide-y divide-line rounded-md border border-line">{data.map((t) => (
+          <li key={t.id} className="flex items-center gap-2 px-3 py-1.5"><span className="min-w-0 flex-1 truncate">{t.name}</span>
+            <span className="text-muted">{t.lastUsedAt ? <>used <Time at={t.lastUsedAt} /></> : 'never used'}, {new Date(t.expiresAt) < new Date() ? 'expired' : 'ends'} <Time at={t.expiresAt} /></span>
+            <Delete name={t.name} onDelete={() => void deleteToken(t.id).then(reload)} /></li>
+        ))}</ul>
+      )}
+      <form onSubmit={create} className="flex flex-wrap items-end gap-2">
+        <div className="min-w-40 flex-1"><Labelled label="What it is for"><input className="field" name="name" required maxLength={60} placeholder="Nightly build" /></Labelled></div>
+        <Labelled label="Lasts"><select className="field" name="days" defaultValue="90"><option value="30">30 days</option><option value="90">90 days</option><option value="365">A year</option></select></Labelled>
+        <button type="submit" className="btn btn-line">Create token</button>
+      </form>
+      {message && <p role="alert" className="font-medium">{message}</p>}
+    </>
+  );
+}
+
 function Secrets() {
   const { data, problem, reload } = useLive(secrets);
   const [message, setMessage] = useState<string | null>(null);
-  const [asking, setAsking] = useState<string | null>(null);
   const save = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = e.currentTarget, text = (name: string) => String(new FormData(form).get(name) ?? '');
@@ -50,9 +96,7 @@ function Secrets() {
       {!data ? problem && <p role="alert">{problem}</p> : data.length > 0 && (
         <ul aria-label="Your secrets" className="divide-y divide-line rounded-md border border-line">{data.map((s) => (
           <li key={s.name} className="flex items-center gap-2 px-3 py-1.5"><span className="min-w-0 flex-1 truncate font-mono text-[13px]">{s.name}</span><span className="text-muted">set <Time at={s.updatedAt} /></span>
-            {asking === s.name
-              ? <button type="button" autoFocus className="btn py-1! text-[13px]" style={{ color: 'var(--failed)' }} onBlur={() => setAsking(null)} onClick={() => void deleteSecret(s.name).then(reload)}>Delete it</button>
-              : <button type="button" className="btn p-1.5" aria-label={`Delete ${s.name}`} title="Delete" onClick={() => setAsking(s.name)}><X size={14} /></button>}</li>
+            <Delete name={s.name} onDelete={() => void deleteSecret(s.name).then(reload)} /></li>
         ))}</ul>
       )}
       <form onSubmit={save} className="flex flex-wrap items-end gap-2" autoComplete="off">

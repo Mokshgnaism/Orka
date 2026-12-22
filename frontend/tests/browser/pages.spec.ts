@@ -333,3 +333,23 @@ test('versions say what changed in them', async ({ page }) => {
   await expect(page.getByRole('list', { name: 'Changes in version 2' })).toHaveText('Time limit of “Ask manager” in “Approval”');
   await page.screenshot({ path: 'test-results/versions.png' });
 });
+
+test('a token for a program is shown once and can be deleted', async ({ page }) => {
+  let kept: object[] = [{ id: 'k1', name: 'Old script', expiresAt: minutesAgo(5), lastUsedAt: '' }];
+  const sent = await fakeOrka(page, {
+    '/api/tokens': (body: unknown) => { if (!body) return { tokens: kept }; kept = [{ id: 'k2', name: 'Nightly build', expiresAt: minutesAgo(-40_000), lastUsedAt: '' }, ...kept]; return { token: 'orka_abc123' }; },
+    '/api/tokens/k1': () => { kept = kept.slice(0, 1); return {}; },
+  });
+  await page.goto('/settings');
+  await page.getByLabel('What it is for').fill('Nightly build');
+  await page.getByRole('button', { name: 'Create token' }).click();
+  await expect(page.getByLabel('New token')).toHaveValue('orka_abc123');
+  await expect(page.getByRole('list', { name: 'Your tokens' })).toContainText('Nightly build');
+  await page.screenshot({ path: 'test-results/tokens.png', fullPage: true });
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByLabel('New token')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Delete Old script' }).click();
+  await page.getByRole('button', { name: 'Delete it' }).click();
+  await expect(page.getByRole('list', { name: 'Your tokens' })).not.toContainText('Old script');
+  expect(sent[0].body).toEqual({ name: 'Nightly build', days: 90 });
+});
