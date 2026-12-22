@@ -536,4 +536,38 @@ class WorkflowRunEngineTest {
         assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.FAILED);
         assertThat(run.getStatusReason()).isNotBlank();
     }
+
+    @Test
+    void aRunFromMonthsAgoIsEndedInsteadOfGoneOnWith() {
+        StateRun running = script("Fetch", never()), next = script("Next", failed("A", "Fetch"));
+        TaskRun task = task("A", running, next);
+        startAt(task, running);
+        engine.advanceWorkflow(run.getId(), true);
+        Instant july = Instant.now().minusSeconds(150 * 86_400L);
+        run.setStartedAt(july);
+        running.setEnteredAt(july);
+        when(scripts.findByStateRun_IdOrderByAttemptNumber(running.getId())).thenReturn(List.of(ScriptExecution.builder().completedAt(july).exitCode(1).build()));
+
+        engine.recover(run.getId());
+
+        assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.FAILED);
+        assertThat(run.getStatusReason()).contains("long ago");
+        verify(publisher, org.mockito.Mockito.never()).publishStateRunStartedEvent(next);
+    }
+
+    @Test
+    void someoneWhoWasAskedMonthsAgoMayStillAnswer() {
+        StateRun asking = state("Asking", 0, WAITING_FOR_INPUT, never()), next = script("Next", never());
+        TaskRun task = task("A", asking, next);
+        next.getStateDefinition().setConditionToBecomeActive(answered(task, asking, "x", null));
+        startAt(task, asking);
+        engine.advanceWorkflow(run.getId(), true);
+        run.setStartedAt(Instant.now().minusSeconds(150 * 86_400L));
+        asking.setEnteredAt(run.getStartedAt());
+
+        engine.recover(run.getId());
+        assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.RUNNING);
+        answer(asking, "{\"x\":1}");
+        assertThat(task.getCurrentStateRun()).isSameAs(next);
+    }
 }

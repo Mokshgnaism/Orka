@@ -39,6 +39,7 @@ public class ScriptRunner {
     static final Duration ABANDONED_AFTER = Duration.ofSeconds(60);
     /** A script abandoned longer than this is not run again: what it does may no longer be wanted. */
     static final Duration TOO_LATE_AFTER = Duration.ofHours(1);
+    static final Duration FORGOTTEN_AFTER = Duration.ofDays(7);
     /** An attempt that takes this program down with it must not do so forever. */
     static final int MAX_LOST = 3;
 
@@ -213,6 +214,9 @@ public class ScriptRunner {
             }
             List<ScriptExecution> attempts = scriptExecutionRepository.findByStateRun_IdOrderByAttemptNumber(stateRun.getId());
             long timesLost = attempts.stream().filter(attempt -> LOST.equals(attempt.getError())).count();
+            if (lastSeen.isBefore(Instant.now().minus(FORGOTTEN_AFTER))) {
+                return null; // Automata ends such a run; to report the failure could set it in motion again
+            }
             if (timesLost >= MAX_LOST || lastSeen.isBefore(Instant.now().minus(TOO_LATE_AFTER))) {
                 log.warn("Script execution {} was abandoned and is not run again", id);
                 scriptCompletionService.announce(stateRun.getId(), ScriptOutcome.failure(LOST));

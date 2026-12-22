@@ -476,7 +476,7 @@ After every event Automata checks the conditions of all states. Among the states
 
 ### When something goes down
 
-Messages can get lost, so the database decides. Every minute Automata looks at all open runs again and carries on where a message is missing. ScriptExecutor starts scripts that were never started, and runs a script again when the program that ran it is gone. It gives up after three such losses, or when more than an hour has passed.
+Messages can get lost, so the database decides. Every minute Automata looks at all open runs again and carries on where a message is missing. ScriptExecutor starts scripts that were never started, and runs a script again when the program that ran it is gone. It gives up after three such losses, or when more than an hour has passed. A run in which nothing happened for a week is not set in motion again: it is ended, unless it waits for a person.
 
 ### Runs that cannot continue
 

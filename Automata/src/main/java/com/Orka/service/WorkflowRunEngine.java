@@ -20,15 +20,19 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import java.util.stream.Collectors;
 @Service
 @Slf4j
 @Transactional
 public class WorkflowRunEngine {
     static final int MAX_VISITS = 1000;
+    /** A run in which nothing happened for so long is not set in motion again by itself. */
+    static final Duration FORGOTTEN_AFTER = Duration.ofDays(7);
 
     private final WorkflowRunRepository workflowRunRepository;
     private final TaskRunEngine taskRunEngine;
@@ -131,6 +135,15 @@ public class WorkflowRunEngine {
         WorkflowRun workflowRun = workflowRunRepository.findByIdForUpdate(workflowRunId).orElse(null);
         if(workflowRun == null || workflowRun.getStatus() == null || workflowRun.getTaskRuns() == null)
             return;
+        if(lastActivity(workflowRun).isBefore(Instant.now().minus(FORGOTTEN_AFTER))){
+            // To go on now would run scripts that nobody expects any more. Someone who is still asked may answer, though.
+            boolean asks = workflowRun.getTaskRuns().stream().map(TaskRun::getCurrentStateRun).anyMatch(current -> current != null
+                    && current.getStateDefinition().getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT && TaskRunEngine.isPending(current));
+            boolean open = workflowRun.getStatus() == WorkflowRunStatus.CREATED || workflowRun.getStatus() == WorkflowRunStatus.RUNNING;
+            if(open && !asks)
+                finish(workflowRun, WorkflowRunStatus.FAILED, "This run came to a halt long ago. Orka ended it instead of going on with it so late.");
+            return;
+        }
         Instant settled = Instant.now().minusSeconds(20);
         workflowRun.getTaskRuns().stream()
                 .map(TaskRun::getCurrentStateRun)
@@ -150,6 +163,14 @@ public class WorkflowRunEngine {
         workflowRunRepository.findByIdForUpdate(workflowRunId)
                 .filter(run -> run.getStatus() == WorkflowRunStatus.CREATED || run.getStatus() == WorkflowRunStatus.RUNNING)
                 .ifPresent(run -> finish(run, WorkflowRunStatus.FAILED, "Orka cannot go on with this run: " + why + "."));
+    }
+
+    private static Instant lastActivity(WorkflowRun workflowRun){
+        return Stream.concat(Stream.ofNullable(workflowRun.getStartedAt()), workflowRun.getTaskRuns().stream()
+                        .filter(taskRun -> taskRun.getStateRuns() != null).flatMap(taskRun -> taskRun.getStateRuns().stream())
+                        .flatMap(stateRun -> Stream.of(Optional.ofNullable(stateRun.getEnteredAt()), Optional.ofNullable(stateRun.getExitedAt()), Optional.ofNullable(stateRun.getAnsweredAt()), Optional.ofNullable(stateRun.getInputProvidedAt()))
+                                .flatMap(Optional::stream)))
+                .max(Instant::compareTo).orElse(Instant.now());
     }
 
     private Optional<ScriptExecution> lastAttempt(StateRun stateRun){

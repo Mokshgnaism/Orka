@@ -154,9 +154,17 @@ class ScriptRunnerRetryTest {
 
     @Test
     void aScriptAbandonedLongAgoIsReportedAsFailedInsteadOfRunAgain() {
-        lost(Duration.ofDays(100));
+        lost(Duration.ofDays(2));
         runner.recover();
         verify(docker, never()).execute(any());
         verify(completion).announce(eq(state.getId()), argThat(ScriptOutcome::failed));
+    }
+
+    @Test
+    void aScriptFromMonthsAgoIsOnlyMarkedAsLost() {
+        lost(Duration.ofDays(100));
+        runner.recover();
+        verify(docker, never()).execute(any());
+        verify(completion, never()).announce(any(), any());
     }
 }
