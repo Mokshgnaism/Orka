@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: NotificationManager
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
     username: ${PG_USER:postgres}

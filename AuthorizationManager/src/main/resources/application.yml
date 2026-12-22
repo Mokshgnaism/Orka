@@ -1,6 +1,10 @@
 spring:
   application:
     name: AuthorizationManager
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
   grpc:
     server:
       # Nothing in here asks who is calling, so only this computer may call. Containers set 0.0.0.0 and are not published.

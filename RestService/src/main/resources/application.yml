@@ -6,6 +6,10 @@ server:
 spring:
   application:
     name: RestService
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
   devtools:
     restart:
       enabled: false

@@ -1,6 +1,10 @@
 spring:
   application:
     name: DefinitionManager
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
   sql:
     init:
       mode: always # runs schema.sql
