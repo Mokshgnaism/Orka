@@ -26,9 +26,12 @@ function shared(path: string, body?: unknown): Promise<any> {
 }
 
 async function call(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<any> {
+  const text = body === undefined ? undefined : JSON.stringify(body);
+  // A draft saved while the page is being closed must still arrive. Browsers allow that up to 64 kB.
+  const keepalive = method === 'PUT' && (text?.length ?? 0) < 20_000;
   let response: Response;
   try {
-    response = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    response = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: text, keepalive });
   } catch { throw new ApiError(0, 'Orka is not running. Start its services and try again.'); }
   const data = await response.json().catch(() => ({}));
   if (response.ok) {

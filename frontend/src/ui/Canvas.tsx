@@ -22,8 +22,8 @@ type EndNode = Node<Data<'completed' | 'failed'> & { reached?: boolean }, 'end'>
 type CanvasNode = TaskNode | StateNode | GateNode | VariableNode | EndNode;
 type WireEdge = Edge<{ wire: Wire; at: ReturnType<typeof middle>; problem?: string; fromPerson?: boolean; plain?: 'taken' | 'open' }, 'wire'>;
 
-const In = () => <Handle type="target" position={Position.Left} aria-label="Wire in" />;
-const Out = () => <Handle type="source" position={Position.Right} aria-label="Wire out" />;
+const In = () => <Handle type="target" position={Position.Left} />;
+const Out = () => <Handle type="source" position={Position.Right} />;
 const Badge = ({ text }: { text?: string }) => (text ? <span className="problem-badge" title={text}><CircleAlert size={14} aria-label={text} /></span> : null);
 
 function TaskView({ data }: NodeProps<TaskNode>) {

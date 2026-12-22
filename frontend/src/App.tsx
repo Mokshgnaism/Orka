@@ -1,10 +1,9 @@
 import { Bell, Inbox, LayoutDashboard, ListChecks, Moon, Play, Settings as SettingsIcon, SquareDashed, SquarePen, Sun, Workflow, type LucideIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import * as api from './api';
 import { listen, useLive } from './live';
 import { Dashboard } from './pages/Dashboard';
 import { Notifications } from './pages/Notifications';
-import { WorkflowPage } from './pages/WorkflowPage';
 import { Runs } from './pages/Runs';
 import { Settings } from './pages/Settings';
 import { SignIn } from './pages/SignIn';
@@ -15,8 +14,11 @@ import { Workflows } from './pages/Workflows';
 import { Link, useLocation } from './router';
 import { useSession } from './session';
 import { useStore } from './store';
-import { Builder } from './ui/Builder';
 import { Empty, Page } from './ui/page';
+
+// The canvas is large, and most people come to answer a task.
+const Builder = lazy(() => import('./ui/Builder').then((m) => ({ default: m.Builder })));
+const WorkflowPage = lazy(() => import('./pages/WorkflowPage').then((m) => ({ default: m.WorkflowPage })));
 
 export function App() {
   const theme = useStore((s) => s.theme);
@@ -44,9 +46,9 @@ const PLACES: { to: string; name: string; short: string; icon: LucideIcon; phone
 
 function Place({ to, name, short, icon: Icon, here, count, slim }: (typeof PLACES)[number] & { here: boolean; count: number; slim?: boolean }) {
   return (
-    <Link to={to} className="rail-item" aria-label={count > 0 ? `${name}, ${count} new` : name} title={name} aria-current={here ? 'page' : undefined}>
-      <Icon size={20} className="shrink-0" />{!slim && <span>{short}</span>}
-      {count > 0 && <span className="count absolute top-0.5 right-0.5 min-w-4! px-1! leading-4!">{count > 99 ? '99+' : count}</span>}
+    <Link to={to} className="rail-item" title={name} aria-current={here ? 'page' : undefined}>
+      <Icon size={20} className="shrink-0" /><span className={slim ? 'sr-only' : ''}>{short}</span>
+      {count > 0 && <span className="count absolute top-0.5 right-0.5 min-w-4! px-1! leading-4!">{count > 99 ? '99+' : count}<span className="sr-only"> new</span></span>}
     </Link>
   );
 }
@@ -72,9 +74,9 @@ function Shell() {
         <p className="truncate px-1 pb-1 text-center text-xs text-muted" title={`${user.username}, ${user.email}`}>{user.username}</p>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1">
-        {page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <WorkflowPage run={id} /> : <Runs />)
+        <Suspense fallback={null}>{page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <WorkflowPage run={id} /> : <Runs />)
           : page === 'workflows' ? (id ? <WorkflowPage definition={id} /> : <Workflows />) : page === 'task-definitions' ? <TaskDefinitions /> : page === 'notifications' ? <Notifications /> : page === 'settings' ? <Settings />
-            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="link">Go to the dashboard</Link></p></Page>}
+            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="link">Go to the dashboard</Link></p></Page>}</Suspense>
       </div>
       <nav aria-label="Main, small" className="flex shrink-0 justify-around border-t border-line bg-surface p-1 md:hidden">
         {PLACES.filter((p) => p.phone).map((p) => <Place key={p.to} {...p} here={here(p.to)} count={count(p.to)} />)}

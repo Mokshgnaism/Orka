@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 import { approvalExample } from '../../src/examples';
 import { toSource } from '../../src/model/source';
 import { ANN, expect, fakeOrka, test } from './orka';
@@ -47,7 +48,7 @@ const FULL = {
   '/api/run/workflow/r2': { workflowRun: RUNS[1], taskRuns: [{ taskRun: HALTED, currentStateRun: STATE }, { taskRun: { ...ORDER, workflowRunId: 'r2', workflowRunStatus: 'FAILED' } }], events: EVENTS },
   '/api/run/task/t1': { taskRun: WAITING, currentStateRun: STATE }, '/api/run/task/t2/logs': { attempts: ATTEMPTS },
 };
-const menu = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name });
+const menu = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main', exact: true }).locator(`a[title="${name}"]`);
 
 test('signing in: email, code, and a username for someone new', async ({ page }) => {
   let user: object | null = null;
@@ -81,7 +82,7 @@ test('the dashboard shows what needs someone, and every page opens from the menu
   await expect(menu(page, 'Tasks')).toContainText('1');
   await page.screenshot({ path: 'test-results/dashboard.png', fullPage: true });
   for (const name of ['Workflows', 'Workflow runs', 'Tasks', 'Task definitions', 'Notifications', 'Settings']) {
-    await page.getByRole('navigation', { name: 'Main', exact: true }).locator(`a[title="${name}"]`).click();
+    await menu(page, name).click();
     await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
     await page.waitForTimeout(150);
     await page.screenshot({ path: `test-results/page-${name.toLowerCase().replace(' ', '-')}.png` });
@@ -263,3 +264,20 @@ test('a waiting task is given to someone else, and a workflow is put away', asyn
   await page.getByRole('button', { name: 'Archive' }).click();
   await expect.poll(() => sent.filter((r) => !/drafts/.test(r.path)).map((r) => r.body)).toEqual([{ assignees: ['carol'] }, { archived: true }]);
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`every page can be read and used by everyone, ${theme}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await fakeOrka(page, FULL);
+    await page.addInitScript((t) => localStorage.setItem('orka.theme', t), theme);
+    const found: string[] = [];
+    for (const path of ['/', '/workflows', '/workflows/d1', '/workflows/d1?view=graph&tab=versions', '/runs', '/runs/r1', '/runs/r2?tab=timeline', '/runs/r1?task=Order&tab=logs&view=grid', '/tasks', '/tasks/t1', '/task-definitions', '/notifications', '/settings', '/builder']) {
+      await page.goto(path);
+      await expect(page.getByRole('navigation', { name: 'Main', exact: true })).toBeVisible();
+      await page.waitForTimeout(250);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      for (const v of violations) for (const n of v.nodes) found.push(`${path} ${v.id}: ${n.target.join(' ')} ${n.any[0]?.message ?? ''}`.slice(0, 260));
+    }
+    expect([...new Set(found)]).toEqual([]);
+  });
+}

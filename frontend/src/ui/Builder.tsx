@@ -66,6 +66,7 @@ function TopBar({ problems, onJson, onOpen, onTidy }: { problems: Problem[]; onJ
   const { doc, past, future, saved, undo, redo, edit } = useStore();
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-3">
+      <h1 className="sr-only">Builder</h1>
       <input aria-label="Workflow name" className="min-w-0 max-w-72 flex-1 rounded-md px-2 py-1 text-base font-semibold hover:bg-sunken" value={doc.name} onChange={(e) => edit((d) => ({ ...d, name: e.target.value }), 'name')} />
       <button type="button" className="btn p-2" aria-label="Undo" title="Undo" disabled={past.length === 0} onClick={undo}><Undo2 size={17} /></button>
       <button type="button" className="btn p-2" aria-label="Redo" title="Redo" disabled={future.length === 0} onClick={redo}><Redo2 size={17} /></button>

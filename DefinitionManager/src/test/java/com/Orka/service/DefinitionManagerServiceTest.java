@@ -217,6 +217,7 @@ class DefinitionManagerServiceTest {
         WorkflowDefinition definition = saved.getValue();
         if (definition.getId() == null) definition.setId(UUID.randomUUID());
         when(workflowDefinitionRepository.findById(definition.getId())).thenReturn(java.util.Optional.of(definition));
+        when(authorizationService.actions(eq("alice"), any())).thenReturn(java.util.Set.of(Action.VIEW, Action.MANAGE_ACCESS));
 
         var response = definitionManagerService.getWorkflowDefinition(com.Orka.apiContract.generated.GetWorkflowDefinitionRequest.newBuilder()
                 .setId(definition.getId().toString()).setUsername("alice").build());
@@ -225,6 +226,27 @@ class DefinitionManagerServiceTest {
         com.google.protobuf.util.JsonFormat.parser().merge(response.getSource(), opened);
         assertEquals(validRequest.toBuilder().clearUsername().clearCreatorName().build(), opened.build());
         assertTrue(response.getDefinition().getOpenable());
+    }
+
+    @Test
+    void onlyManagersSeeInTheSourceWhoHasAccess() throws Exception {
+        WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
+        workflow.setSource("""
+                {"name":"w","authorizations":[{"username":"secret"}],"taskDefinitions":[{"name":"t","authorizations":[{"username":"secret"}]}],
+                 "drawing":"{\\"name\\":\\"w\\",\\"grants\\":[{\\"username\\":\\"secret\\"}],\\"tasks\\":[{\\"name\\":\\"t\\",\\"grants\\":[{\\"username\\":\\"secret\\"}]}]}"}""");
+        when(workflowDefinitionRepository.findById(workflow.getId())).thenReturn(java.util.Optional.of(workflow));
+        when(settings.findByCreatorNameAndName(any(), any())).thenReturn(java.util.Optional.empty());
+        when(authorizationService.actions(eq("viewer"), any())).thenReturn(java.util.Set.of(Action.VIEW));
+        when(authorizationService.actions(eq("ann"), any())).thenReturn(java.util.Set.of(Action.VIEW, Action.MANAGE_ACCESS));
+        var request = com.Orka.apiContract.generated.GetWorkflowDefinitionRequest.newBuilder().setId(workflow.getId().toString());
+
+        String shown = definitionManagerService.getWorkflowDefinition(request.setUsername("viewer").build()).getSource();
+        assertFalse(shown.contains("secret"), shown);
+        var drawing = new com.fasterxml.jackson.databind.ObjectMapper().readTree(new com.fasterxml.jackson.databind.ObjectMapper().readTree(shown).get("drawing").asText());
+        assertEquals("t", drawing.get("tasks").get(0).get("name").asText());
+        assertTrue(drawing.get("grants").isEmpty());
+
+        assertEquals(workflow.getSource(), definitionManagerService.getWorkflowDefinition(request.setUsername("ann").build()).getSource());
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.Orka.service;
 
 import com.Orka.authorization.AuthorizationException;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.util.JsonFormat;
 import java.time.Instant;
@@ -35,6 +38,7 @@ import java.util.Objects;
 @Transactional
 public class DefinitionManagerService {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
     private final KafkaPublisher kafkaPublisher;
     private final AuthorizationService authorizationService;
@@ -122,9 +126,11 @@ public class DefinitionManagerService {
         }
         WorkflowDefinition definition = workflowDefinitionRepository.findById(id).orElseThrow(() ->
                 Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException());
+        WorkflowDefinitionDTO shown = convertToDTO(definition, request.getUsername());
+        String source = definition.getSource() != null ? definition.getSource() : source(WorkflowDefinitionExporter.export(definition));
         return GetWorkflowDefinitionResponse.newBuilder()
-                .setDefinition(convertToDTO(definition, request.getUsername()))
-                .setSource(definition.getSource() != null ? definition.getSource() : source(WorkflowDefinitionExporter.export(definition)))
+                .setDefinition(shown)
+                .setSource(shown.getManageable() ? source : withoutGrants(source))
                 .build();
     }
 
@@ -163,6 +169,24 @@ public class DefinitionManagerService {
         }
         settings.save(entry);
         return convertToDTO(definition, request.getUsername());
+    }
+
+    /** Who has access is only the managers' business, and the source says it in several places. */
+    private static String withoutGrants(String source) {
+        try {
+            ObjectNode definition = (ObjectNode) JSON.readTree(source);
+            definition.remove("authorizations");
+            definition.path("taskDefinitions").forEach(task -> ((ObjectNode) task).remove("authorizations"));
+            if (definition.hasNonNull("drawing")) {
+                ObjectNode drawing = (ObjectNode) JSON.readTree(definition.get("drawing").asText());
+                drawing.putArray("grants");
+                drawing.path("tasks").forEach(task -> ((ObjectNode) task).putArray("grants"));
+                definition.put("drawing", JSON.writeValueAsString(drawing));
+            }
+            return JSON.writeValueAsString(definition);
+        } catch (JsonProcessingException | ClassCastException e) {
+            return ""; // rather nothing than too much
+        }
     }
 
     WorkflowDefinitionDTO convertToDTO(WorkflowDefinition workflowDefinition, String username) {

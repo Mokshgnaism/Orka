@@ -46,7 +46,7 @@ test('sign in by email, try a workflow, and answer it to the end', async ({ page
   await expect(run.getByRole('region', { name: 'Order' })).toContainText('Ordered');
   await page.screenshot({ path: 'test-results/run-done.png' });
   // The person who answered at once does not get an email about it, but is told that it is complete.
-  await page.getByRole('link', { name: /Notifications/ }).first().click();
+  await page.locator('a[title="Notifications"]').first().click();
   await expect(page.getByText('"Purchase approval" is complete')).toBeVisible();
 });
 
