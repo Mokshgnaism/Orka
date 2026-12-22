@@ -52,6 +52,10 @@ public final class DefinitionValidator {
             for (StateDefinition state : task.getStates()) {
                 String where = "State '" + state.getName() + "' of task '" + task.getName() + "'";
                 condition(state.getConditionToBecomeActive(), where);
+                int within = state.getAnswerWithin() == null ? 0 : state.getAnswerWithin();
+                if (within < 0 || within > 0 && state.getInternalState() != com.Orka.ENUM.typeEnums.ORKA_INTERNAL_STATE.WAITING_FOR_INPUT) {
+                    throw new IllegalArgumentException(where + " can only have a time to answer when it waits for a person, and not a negative one");
+                }
                 if (state.getInputDefinition() != null) {
                     schema(state.getInputDefinition().getJsonSchema(), where);
                     for (InputBinding binding : state.getInputDefinition().getBindings()) {

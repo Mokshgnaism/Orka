@@ -1,6 +1,6 @@
 import { incoming } from './graph';
 import { parseSchema, propertiesOf, toFields } from './schema';
-import { COMPLETED, kindOf, type Doc, type Json, type State, type VariableType } from './types';
+import { COMPLETED, kindOf, type Doc, type Json, type State, type VariableType, type Wire } from './types';
 
 /** `error` stops publishing; `warning` is probably a mistake. `target` is the node or wire to show. */
 export interface Problem { level: 'error' | 'warning'; text: string; target?: string }
@@ -81,7 +81,8 @@ export function validate(doc: Doc): Problem[] {
     }
     if (w.kind === 'failed') {
       const source = doc.states.find((s) => s.id === w.from);
-      if (source && !source.script) warn(`"${source.name}" has no script, so it can never fail`, w.id);
+      if (source && kindOf(source) === 'person') { if (!source.answerWithin) warn(`"${source.name}" has no time limit, so it never runs out of time`, w.id); }
+      else if (source && !source.script) warn(`"${source.name}" has no script, so it can never fail`, w.id);
     }
   }
   for (const s of doc.states) deadEnds(doc, s).forEach((text) => warn(text, s.id));
@@ -92,13 +93,20 @@ export function validate(doc: Doc): Problem[] {
 /** Ways to leave a state that no wire covers. Orka stops a run that gets stuck there. */
 function deadEnds(doc: Doc, state: State): string[] {
   const kind = kindOf(state);
-  const out = doc.wires.filter((w) => w.from === state.id);
+  const all = doc.wires.filter((w) => w.from === state.id);
+  // A wire for when nobody answers says nothing about the answers.
+  const out = kind === 'person' ? all.filter((w) => w.kind !== 'failed') : all;
   if (kind === 'done' || kind === 'cancelled') {
     return out.length === 0 && incoming(doc, COMPLETED).length > 0 ? [`Nothing happens after "${state.name}". If nothing else is going on then, the run stops`] : [];
   }
+  const late = kind === 'person' && state.answerWithin && all.length === out.length ? [`Nothing happens when nobody answers "${state.name}" in time. The run stops then`] : [];
   if (out.length === 0) return [`Nothing happens after "${state.name}". A run that gets there stops`];
   if (kind === 'script' && out.every((w) => w.kind === 'failed')) return [`Nothing happens after the script of "${state.name}" succeeds`];
   if (kind !== 'person') return [];
+  return [...late, ...unanswered(doc, state, out)];
+}
+
+function unanswered(doc: Doc, state: State, out: Wire[]): string[] {
 
   // Only when every wire looks at the same question is it certain which answers are left over.
   const field = out[0].kind === 'input' ? out[0].path : null;

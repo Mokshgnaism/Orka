@@ -1,6 +1,6 @@
 import { Play } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { definitionSource, saveWorkflowSettings, startRun, type Definition } from '../api';
+import { definitionSource, saveWorkflowSettings, startRun, unknownUsers, type Definition } from '../api';
 import { useLive } from '../live';
 import { describe, readSchedule, WEEKDAYS, writeSchedule, type Repeat } from '../model/schedule';
 import { openSource } from '../model/source';
@@ -9,6 +9,7 @@ import { navigate } from '../router';
 import { useSession } from '../session';
 import { useStore } from '../store';
 import { Dialog } from './Dialog';
+import { PeopleInput, splitNames } from './People';
 import { Labelled } from './inputs';
 
 export async function openInBuilder(definition: Definition): Promise<void> {
@@ -36,22 +37,25 @@ export function StartDialog({ definition, onClose }: { definition: Definition; o
   const me = useSession((s) => s.user)!.username;
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [people, setPeople] = useState<Record<string, string>>(() => Object.fromEntries(definition.tasks.map((task) => [task, me])));
   const variables = useLive(async () => (definition.openable ? openSource(await definitionSource(definition.id)).variables : []), definition.id, 3_600_000).data ?? [];
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     setBusy(true); setMessage(null);
     try {
-      const people = Object.fromEntries(definition.tasks.map((task, i) => [task, String(form.get(`task${i}`) ?? '').split(/[\s,]+/).filter(Boolean)]));
+      const given = Object.fromEntries(definition.tasks.map((task) => [task, splitNames(people[task] ?? '')]));
+      const unknown = await unknownUsers([...new Set(Object.values(given).flat())]);
+      if (unknown.length > 0) throw new Error(`Nobody is called ${unknown.map((n) => `“${n}”`).join(' or ')}. People need to have signed in once.`);
       const values = Object.fromEntries(variables.map((v) => [v.name, valueOf(v, String(form.get(`var:${v.name}`) ?? ''))]).filter(([, value]) => value !== undefined));
-      navigate(`/runs/${await startRun(definition.id, people, values)}`);
+      navigate(`/runs/${await startRun(definition.id, given, values)}`);
     } catch (error) { setMessage((error as Error).message); setBusy(false); }
   };
   return (
     <Dialog title={`Start “${definition.name}”`} onClose={onClose}>
       <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        <p className="text-muted">Who does each task? Give usernames, separated by commas. They get an email when it is their turn. You can answer every task yourself too.</p>
-        {definition.tasks.map((task, i) => <Labelled key={task} label={task}><input className="field" name={`task${i}`} defaultValue={me} autoCapitalize="none" /></Labelled>)}
+        <p className="text-muted">Who does each task? Type usernames, separated by commas. They get an email when it is their turn. You can answer every task yourself too.</p>
+        {definition.tasks.map((task) => <PeopleInput key={task} label={task} value={people[task] ?? ''} onChange={(text) => setPeople({ ...people, [task]: text })} />)}
         {variables.length > 0 && (
           <fieldset className="space-y-3 border-t border-line pt-3"><legend className="sr-only">Variables</legend><p className="font-semibold">Variables</p>
             {variables.map((v) => <Labelled key={v.id} label={v.name}>{v.type === 'BOOLEAN'

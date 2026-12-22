@@ -208,12 +208,20 @@ test.describe('on a phone', () => {
 });
 
 test('opening and starting a published workflow', async ({ page }) => {
-  const sent = await fakeOrka(page, { ...FULL, '/api/run/startWorkflow': { id: 'r1' } });
+  let unknown = ['bbo'];
+  const sent = await fakeOrka(page, { ...FULL, '/api/run/startWorkflow': { id: 'r1' }, '/api/users': { usernames: ['carol', 'carl'] }, '/api/users/unknown': () => ({ usernames: unknown }) });
   await page.goto('/workflows');
   const item = page.getByRole('row', { name: 'Purchase approval' });
   await item.getByRole('button', { name: 'Start Purchase approval' }).click();
-  await page.getByRole('dialog').getByLabel('Approval').fill('bob, carol');
-  await page.getByRole('dialog').getByRole('button', { name: 'Start' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Approval').first().fill('bbo');
+  await dialog.getByRole('button', { name: 'Start' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Nobody is called “bbo”');
+  unknown = [];
+  await dialog.getByLabel('Approval').first().fill('bob, ca');
+  await dialog.getByRole('button', { name: 'carol' }).click();
+  await page.screenshot({ path: 'test-results/start.png' });
+  await dialog.getByRole('button', { name: 'Start' }).click();
   await expect(page).toHaveURL(/\/runs\/r1$/);
   expect(sent.find((r) => r.path.endsWith('startWorkflow'))!.body.taskRunAuthorization[0]).toEqual({ name: 'Approval', taskRunAuthorizations: [{ username: 'bob', authRole: 'TASK_RUN_ASSIGNEE' }, { username: 'carol', authRole: 'TASK_RUN_ASSIGNEE' }] });
   await page.goto('/workflows');

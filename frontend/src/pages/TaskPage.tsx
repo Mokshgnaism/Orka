@@ -5,7 +5,7 @@ import { propertiesOf } from '../model/schema';
 import type { Json } from '../model/types';
 import { Link } from '../router';
 import { Answer } from '../ui/Answer';
-import { Empty, Loading, Page, Time, Values } from '../ui/page';
+import { Due, Empty, Loading, Page, Time, Values } from '../ui/page';
 import { Badge, taskStatus, taskWord } from '../ui/status';
 
 /** What was given to the task beforehand and is not asked again in the form. */
@@ -20,7 +20,7 @@ export function TaskPage({ id }: { id: string }) {
   const asking = t.waitingForYou && t.waitingSince;
   return (
     <Page title={t.name} narrow>
-      <p className="-mt-3 mb-6 text-muted">In <Link to={`/runs/${t.run}?${new URLSearchParams({ task: t.name })}`} className="link font-medium">{t.workflow}</Link>{t.startedAt && <>, started <Time at={t.startedAt} /></>}</p>
+      <p className="-mt-3 mb-6 text-muted">In <Link to={`/runs/${t.run}?${new URLSearchParams({ task: t.name })}`} className="link font-medium">{t.workflow}</Link>{t.startedAt && <>, started <Time at={t.startedAt} /></>}{t.dueAt && <span className="ml-3"><Due at={t.dueAt} /></span>}</p>
       {problem && <p role="alert" className="mb-4 font-medium">{problem}</p>}
       {sent && <div className="mb-5"><Sent id={id} /></div>}
       {asking && (

@@ -27,6 +27,8 @@ export interface State {
   /** Relative to its task. */
   pos: Point;
   inputSchema: string; outputSchema: string; mappings: Mapping[]; script: Script | null;
+  /** For a state that asks a person: seconds until it counts as failed. Left out when there is no limit. */
+  answerWithin?: number;
 }
 export interface Task { id: string; name: string; description: string; pos: Point; grants: Grant[] }
 export interface Variable { id: string; name: string; type: VariableType; defaultValue: Json; pos: Point }

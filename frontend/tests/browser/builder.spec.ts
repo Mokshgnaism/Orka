@@ -88,6 +88,30 @@ test('publishing keeps the drawing and makes the next version', async ({ page })
   expect(JSON.parse(published[0].drawing).tasks).toHaveLength(2);
 });
 
+test('a time limit, and what happens when nobody answers', async ({ page }) => {
+  await blank(page);
+  await drop(page, 'Ask a person', 200, 200);
+  await node(page, 'State Ask').click();
+  await panel(page).getByLabel('Unit').selectOption('days');
+  await panel(page).getByLabel('Time to answer').fill('2');
+  await expect(node(page, 'State Ask')).toContainText('within 2 days');
+  await drop(page, 'Cancelled', 560, 420);
+  await draw(page, node(page, 'State Ask'), node(page, 'State Cancelled'));
+  await choose(page, 'No answer in time');
+  await expect(page.locator('.wire-label')).toHaveText('no answer in time');
+  const json = await exported(page);
+  expect(json.taskDefinitions[0].states[0].answerWithin).toBe(172800);
+});
+
+test('the example that goes back and forth has no problems', async ({ page }) => {
+  await page.goto('/builder');
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Example: draft and review' }).click();
+  await expect(page.getByText('No problems')).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'test-results/loop.png' });
+});
+
 test('a second wire asks how to combine, and undo takes it back', async ({ page }) => {
   await blank(page);
   await drop(page, 'Ask a person', 160, 160);

@@ -47,6 +47,7 @@ notification:
   mail:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:no-reply@orka.local}
+  remind-after: ${ORKA_REMIND_AFTER:24h} # reminders about tasks that still wait, at most 3; 0 for none
   orka-url: ${ORKA_URL:http://localhost:8080} # links in emails
 
 logging:

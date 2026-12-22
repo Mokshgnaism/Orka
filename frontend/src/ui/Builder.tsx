@@ -1,16 +1,16 @@
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { Braces, CircleAlert, CircleCheck, FolderOpen, Redo2, SquareDashed, Undo2, Variable, WandSparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { approvalExample, gatesExample } from '../examples';
+import { approvalExample, gatesExample, reviewExample } from '../examples';
 import { fromDefinition, toDefinition } from '../model/definition';
 import { absolute } from '../model/graph';
 import { autoLayout } from '../model/layout';
-import { emptyDoc, type Doc, type Kind, type WireKind } from '../model/types';
+import { emptyDoc, kindOf, type Doc, type Kind, type WireKind } from '../model/types';
 import { validate, type Problem } from '../model/validate';
 import { useStore } from '../store';
 import { addFromToolbox, type Tool } from './add';
 import { Canvas, fit } from './Canvas';
-import { KINDS, WIRES } from './looks';
+import { KINDS, NO_ANSWER, WIRES } from './looks';
 import { Panel } from './Panel';
 import { RunButtons } from './Run';
 
@@ -70,7 +70,7 @@ function TopBar({ problems, onJson, onOpen, onTidy }: { problems: Problem[]; onJ
       <span className="ml-auto" />
       <Problems problems={problems} />
       <Dropdown label={<><FolderOpen size={16} />Open</>}>
-        {(close) => ([['Blank workflow', emptyDoc], ['Example: purchase approval', approvalExample], ['Example: two ways to go ahead', gatesExample]] as const).map(([name, make]) => (
+        {(close) => ([['Blank workflow', emptyDoc], ['Example: purchase approval', approvalExample], ['Example: two ways to go ahead', gatesExample], ['Example: draft and review', reviewExample]] as const).map(([name, make]) => (
           <button key={name} type="button" className="btn w-full justify-start! whitespace-nowrap" onClick={() => { onOpen(make()); close(); }}>{name}</button>
         ))}
       </Dropdown>
@@ -191,13 +191,13 @@ function Menu() {
   if (!menu) return null;
   const { chooseKind, chooseJoin, closeMenu } = useStore.getState();
   const source = doc.states.find((s) => s.id === menu.from);
-  const kinds = (['in', 'input', 'output', 'failed'] as const).filter((k) => k !== 'failed' || source?.script);
+  const kinds = (['in', 'input', 'output', 'failed'] as const).filter((k) => k !== 'failed' || source?.script || (source && kindOf(source) === 'person'));
   return (
     <div className="fixed inset-0 z-30" onPointerDown={(e) => { if (e.target === e.currentTarget) closeMenu(); }}>
       <div ref={box} role="dialog" aria-label={menu.step === 'kind' ? 'What should this wire check?' : 'Combine with the wire already there'} className="absolute w-72 rounded-lg border border-line bg-surface p-1.5 shadow-lg"
         style={{ left: Math.min(menu.x + 8, window.innerWidth - 300), top: Math.min(menu.y + 8, window.innerHeight - 270) }}>
         <p className="px-2.5 py-1.5 font-semibold">{menu.step === 'kind' ? 'What should this wire check?' : 'There is a wire here already. Continue when…'}</p>
-        {menu.step === 'kind' ? kinds.map((k) => { const W = WIRES[k]; return <Choice key={k} title={W.name} hint={W.hint} onClick={() => chooseKind(k)} mark={<W.icon size={17} className="mt-0.5 shrink-0" style={{ color: W.color }} />} />; })
+        {menu.step === 'kind' ? kinds.map((k) => { const W = k === 'failed' && !source?.script ? { ...WIRES[k], ...NO_ANSWER } : WIRES[k]; return <Choice key={k} title={W.name} hint={W.hint} onClick={() => chooseKind(k)} mark={<W.icon size={17} className="mt-0.5 shrink-0" style={{ color: W.color }} />} />; })
           : ([['and', 'All of these are true', 'Adds an AND gate'], ['or', 'Any of these is true', 'Adds an OR gate']] as const).map(([op, title, hint]) => (
             <Choice key={op} title={title} hint={hint} onClick={() => chooseJoin(op)} mark={<span className="gate size-8! shrink-0 text-[11px]!">{op.toUpperCase()}</span>} />
           ))}

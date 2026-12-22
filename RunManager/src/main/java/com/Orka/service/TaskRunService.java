@@ -215,6 +215,7 @@ public class TaskRunService {
         boolean open = workflowRun != null && (workflowRun.getStatus() == WorkflowRunStatus.RUNNING || workflowRun.getStatus() == WorkflowRunStatus.CREATED);
         if (open && current != null && current.getAnsweredAt() == null && current.getStateDefinition() != null
                 && current.getStateDefinition().getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT) {
+            builder.setDueAt(Objects.toString(current.dueAt(), ""));
             builder.setWaitingSince(Objects.toString(current.getEnteredAt(), ""));
             builder.setWaitingForYou(authorizationService.can(username, Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId())));
         }

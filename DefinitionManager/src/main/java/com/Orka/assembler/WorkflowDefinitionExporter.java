@@ -56,7 +56,8 @@ public final class WorkflowDefinitionExporter {
     }
 
     private static StateDefinition state(com.Orka.entities.definition.StateDefinition state) {
-        StateDefinition.Builder builder = StateDefinition.newBuilder().setName(text(state.getName())).setPriority(number(state.getPriority()));
+        StateDefinition.Builder builder = StateDefinition.newBuilder().setName(text(state.getName())).setPriority(number(state.getPriority()))
+                .setAnswerWithin(number(state.getAnswerWithin()));
         if (state.getInternalState() != null) {
             builder.setInternalState(ProtoEnumMapper.toProto(state.getInternalState(), OrkaInternalState.class));
         }

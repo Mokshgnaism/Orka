@@ -13,7 +13,10 @@ import lombok.Setter;
 import lombok.ToString;
 import lombok.experimental.SuperBuilder;
 
-/** True once the script of the given state has failed and used up its retries. Stays true after the task moves on. */
+/**
+ * True once the script of the given state has failed and used up its retries, or the person it asked did not answer in time.
+ * Stays true after the task moves on.
+ */
 @Getter
 @Setter
 @SuperBuilder(toBuilder = true)

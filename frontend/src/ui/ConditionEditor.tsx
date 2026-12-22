@@ -3,9 +3,9 @@ import { useState } from 'react';
 import { atomKey, isComplete, parse, print, OPS, type Atom, type Expr } from '../model/condition';
 import { nameAtoms } from '../model/definition';
 import { readCondition, writeCondition } from '../model/graph';
-import type { Doc, Op, WireKind } from '../model/types';
+import { kindOf, type Doc, type Op, type WireKind } from '../model/types';
 import { suggest, useStore } from '../store';
-import { WIRES, fieldName, show } from './looks';
+import { NO_ANSWER, WIRES, fieldName, show } from './looks';
 import { PathInput, ValueInput, stateLabel } from './inputs';
 
 /** The same condition as the wires on the canvas, as rows. */
@@ -91,6 +91,7 @@ function Row({ atom, onChange, children }: { atom: Atom; onChange: (next: Atom) 
 
 export function KindSelect({ atom, onChange }: { atom: Atom; onChange: (next: Atom) => void }) {
   const doc = useStore((s) => s.doc);
+  const asks = doc.states.some((s) => s.id === atom.from && kindOf(s) === 'person');
   const setKind = (kind: WireKind) => {
     const wasVariable = atom.kind === 'variable';
     const from = kind === 'variable' ? doc.variables[0]?.id : wasVariable ? doc.states[0]?.id : atom.from;
@@ -98,7 +99,7 @@ export function KindSelect({ atom, onChange }: { atom: Atom; onChange: (next: At
   };
   return (
     <select className="field w-auto! py-1" aria-label="What to check" value={atom.kind} onChange={(e) => setKind(e.target.value as WireKind)}>
-      {(Object.keys(WIRES) as WireKind[]).map((k) => <option key={k} value={k} disabled={k === 'variable' && doc.variables.length === 0}>{WIRES[k].name}</option>)}
+      {(Object.keys(WIRES) as WireKind[]).map((k) => <option key={k} value={k} disabled={k === 'variable' && doc.variables.length === 0}>{k === 'failed' && asks ? NO_ANSWER.name : WIRES[k].name}</option>)}
     </select>
   );
 }
@@ -134,7 +135,7 @@ function Typed({ expr, onApply }: { expr: Expr; onApply: (next: Expr) => void })
   const describe = (a: Atom) => {
     const state = doc.states.find((s) => s.id === a.from);
     const what = state ? stateLabel(doc, state) : doc.variables.find((v) => v.id === a.from)?.name;
-    return `${WIRES[a.kind].name}: ${what}${a.path ? `, ${fieldName(a.path)}` : ''}${a.kind === 'in' || a.kind === 'failed' ? '' : ` ${OPS[a.op].words} ${a.op === 'EXISTS' ? '' : show(a.value)}`}`;
+    return `${a.kind === 'failed' && state && kindOf(state) === 'person' ? NO_ANSWER.name : WIRES[a.kind].name}: ${what}${a.path ? `, ${fieldName(a.path)}` : ''}${a.kind === 'in' || a.kind === 'failed' ? '' : ` ${OPS[a.op].words} ${a.op === 'EXISTS' ? '' : show(a.value)}`}`;
   };
   const apply = () => {
     try {

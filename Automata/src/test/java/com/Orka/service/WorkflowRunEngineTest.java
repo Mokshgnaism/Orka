@@ -486,4 +486,54 @@ class WorkflowRunEngineTest {
         assertThat(asking.getStatus()).isEqualTo(StateRunStatus.ACTIVE);
         assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.RUNNING);
     }
+
+    // ---- time limits ----
+
+    @Test
+    void whenNobodyAnswersInTimeTheFailureBranchIsTaken() {
+        StateRun asking = state("Asking", 0, WAITING_FOR_INPUT, never()), late = state("Late", 0, WAITING_FOR_INPUT, failed("A", "Asking"));
+        asking.getStateDefinition().setAnswerWithin(60);
+        TaskRun task = task("A", asking, late);
+        startAt(task, asking);
+        engine.advanceWorkflow(run.getId(), true);
+
+        engine.timeOut(run.getId(), asking.getId());
+        assertThat(task.getCurrentStateRun()).as("not due yet").isSameAs(asking);
+
+        asking.setEnteredAt(Instant.now().minusSeconds(61));
+        engine.timeOut(run.getId(), asking.getId());
+        assertThat(task.getCurrentStateRun()).isSameAs(late);
+        assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.RUNNING);
+    }
+
+    @Test
+    void aFormFilledInBeforehandIsNoAnswerEvenWhenTheTimeIsUp() {
+        StateRun asking = state("Asking", 0, WAITING_FOR_INPUT, never()), big = state("Big", 0, COMPLETED, never());
+        TaskRun task = task("A", asking, big);
+        bind(asking, "$.amount", "100");
+        asking.getStateDefinition().setAnswerWithin(60);
+        big.getStateDefinition().setConditionToBecomeActive(answered(task, asking, "amount", "100"));
+        startAt(task, asking);
+        engine.advanceWorkflow(run.getId(), true);
+        asking.setEnteredAt(Instant.now().minusSeconds(61));
+
+        engine.timeOut(run.getId(), asking.getId());
+
+        assertThat(task.getCurrentStateRun()).isSameAs(asking);
+        assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.FAILED);
+        assertThat(run.getStatusReason()).contains("Nobody answered");
+    }
+
+    @Test
+    void aLoopOfScriptsDoesNotGoOnForEver() {
+        StateRun here = script("Here", in("T", "There")), there = script("There", in("T", "Here"));
+        TaskRun task = task("T", here, there);
+        startAt(task, here);
+        engine.advanceWorkflow(run.getId(), true);
+        for (int i = 0; i < 3000 && run.getStatus() == WorkflowRunStatus.RUNNING; i++) {
+            engine.scriptCompleted(run.getId(), task.getCurrentStateRun().getId(), null);
+        }
+        assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.FAILED);
+        assertThat(run.getStatusReason()).isNotBlank();
+    }
 }

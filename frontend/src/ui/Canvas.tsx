@@ -9,7 +9,7 @@ import { COMPLETED, FAILED, kindOf, type Doc, type Gate, type State, type Task, 
 import type { Problem } from '../model/validate';
 import { useStore } from '../store';
 import { addFromToolbox, type Tool } from './add';
-import { KINDS, WIRES, show, wireText } from './looks';
+import { KINDS, WIRES, show, timeText, wireText } from './looks';
 import { STATUS, tint, type StatusKey } from './status';
 import { stateKey } from '../model/timeline';
 
@@ -20,7 +20,7 @@ type GateNode = Node<Data<Gate>, 'gate'>;
 type VariableNode = Node<Data<Variable>, 'variable'>;
 type EndNode = Node<Data<'completed' | 'failed'> & { reached?: boolean }, 'end'>;
 type CanvasNode = TaskNode | StateNode | GateNode | VariableNode | EndNode;
-type WireEdge = Edge<{ wire: Wire; at: ReturnType<typeof middle>; problem?: string; plain?: 'taken' | 'open' }, 'wire'>;
+type WireEdge = Edge<{ wire: Wire; at: ReturnType<typeof middle>; problem?: string; fromPerson?: boolean; plain?: 'taken' | 'open' }, 'wire'>;
 
 const In = () => <Handle type="target" position={Position.Left} aria-label="Wire in" />;
 const Out = () => <Handle type="source" position={Position.Right} aria-label="Wire out" />;
@@ -56,7 +56,7 @@ function StateView({ data }: NodeProps<StateNode>) {
       <Icon size={18} strokeWidth={data.status ? 2.6 : 2} className={`shrink-0 ${data.status === 'running' || data.status === 'retrying' ? 'turning' : ''}`} style={data.status && { color: 'var(--s)' }} />
       <div className="min-w-0">
         <div className="state-name">{data.item.name || 'Unnamed state'}</div>
-        <div className="state-note">{data.status ? STATUS[data.status].word : kind === 'script' && data.item.script?.maxRetries ? `Script, ${data.item.script.maxRetries} retries` : KINDS[kind].name}</div>
+        <div className="state-note">{data.status ? STATUS[data.status].word : kind === 'script' && data.item.script?.maxRetries ? `Script, ${data.item.script.maxRetries} retries` : kind === 'person' && data.item.answerWithin ? `Ask, within ${timeText(data.item.answerWithin)}` : KINDS[kind].name}</div>
       </div>
       <Badge text={data.problem} />
       <Out />
@@ -91,7 +91,7 @@ function WireView({ id, data, selected, markerEnd, ...at }: EdgeProps<WireEdge>)
         <EdgeLabelRenderer>
           <button type="button" className="wire-label nodrag nopan" data-selected={selected ?? false} title={data!.problem ?? look.hint}
             style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, color: plain ? 'var(--wire-open)' : color }} onClick={() => useStore.getState().select([id])}>
-            {data!.problem ? <CircleAlert size={13} className="shrink-0" /> : <look.icon size={13} className="shrink-0" />}<span>{wireText(wire)}</span>
+            {data!.problem ? <CircleAlert size={13} className="shrink-0" /> : <look.icon size={13} className="shrink-0" />}<span>{wireText(wire, data!.fromPerson)}</span>
           </button>
         </EdgeLabelRenderer>
       )}
@@ -177,12 +177,13 @@ export function Canvas({ problems, view }: { problems: Problem[]; view?: View })
     // Whether a run came this way: both ends were reached. A gate is as far as what it leads to.
     const names = new Map(doc.tasks.map((t) => [t.id, t.name]));
     const reached = new Set(view ? [...doc.states.filter((s) => view.went.has(stateKey(names.get(s.task) ?? '', s.name))).map((s) => s.id), ...doc.gates.map((g) => g.id), ...(view.end ? [view.end === 'completed' ? COMPLETED : FAILED] : [])] : []);
+    const people = new Set(doc.states.filter((s) => kindOf(s) === 'person').map((s) => s.id));
     const isTaken = (w: Wire) => reached.has(w.from) && reached.has(w.to);
     const byTarget = new Map(problems.toReversed().flatMap((p) => (p.target ? [[p.target, p.text] as const] : [])));
     return {
       nodes: toNodes(doc, selected, byTarget, view),
       edges: doc.wires.map((w): WireEdge => ({
-        id: w.id, source: w.from, target: w.to, type: 'wire', data: { wire: w, at: middle(doc, w), problem: byTarget.get(w.id), plain: view && (view.went.size === 0 ? undefined : isTaken(w) ? 'taken' : 'open') }, selected: selected.has(w.id),
+        id: w.id, source: w.from, target: w.to, type: 'wire', data: { wire: w, at: middle(doc, w), problem: byTarget.get(w.id), fromPerson: people.has(w.from), plain: view && (view.went.size === 0 ? undefined : isTaken(w) ? 'taken' : 'open') }, selected: selected.has(w.id),
         zIndex: selected.has(w.id) ? 2 : 1,
         markerEnd: { type: MarkerType.ArrowClosed, color: view && view.went.size > 0 ? (isTaken(w) ? 'var(--ink)' : 'var(--wire-open)') : w.kind === 'gate' ? 'var(--ink)' : WIRES[w.kind].color, width: 13, height: 13 },
       })),

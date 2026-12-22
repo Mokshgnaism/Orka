@@ -61,7 +61,9 @@ public class StateInputCondition
 
     /** A form may be filled in beforehand. That is not an answer: the person must have been asked and have sent something. */
     private static boolean awaitsAnswer(StateRun stateRun) {
+        boolean over = stateRun.getStatus() != com.Orka.ENUM.status.StateRunStatus.FAILED // nobody answered in time
+                && (stateRun.getAnsweredAt() != null || stateRun.getExitedAt() != null);
         return stateRun.getStateDefinition().getInternalState() == com.Orka.ENUM.typeEnums.ORKA_INTERNAL_STATE.WAITING_FOR_INPUT
-                && stateRun.getAnsweredAt() == null && stateRun.getInputProvidedAt() == null && stateRun.getExitedAt() == null;
+                && stateRun.getInputProvidedAt() == null && !over;
     }
 }

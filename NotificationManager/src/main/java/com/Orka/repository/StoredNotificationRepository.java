@@ -28,4 +28,8 @@ public interface StoredNotificationRepository extends JpaRepository<StoredNotifi
     @Modifying
     @Query("update StoredNotification n set n.readAt = :now where n.username = :username and n.id = :id and n.readAt is null")
     int read(String username, UUID id, Instant now);
+
+    @Modifying
+    @Query("delete from StoredNotification n where n.readAt < :readBefore or n.createdAt < :createdBefore")
+    void deleteOld(Instant readBefore, Instant createdBefore);
 }

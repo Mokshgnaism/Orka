@@ -37,6 +37,7 @@ public class StateDefinitionAssembler {
                 .inputDefinition(inputDefinition)
                 .outputDefinition(outputDefinition)
                 .scriptDefinition(scriptDefinition)
+                   .answerWithin(stateDefinition.getAnswerWithin())
                    .internalState(internalState)
                    .taskDefinitionId(taskDefinitionId)
                 .build();

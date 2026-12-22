@@ -11,13 +11,29 @@ let signedOut = () => {};
 /** What to do when Orka no longer knows who is asking. */
 export const onSignedOut = (action: () => void) => { signedOut = action; };
 
+/** Lists that several parts of the page want at the same moment are asked for once. */
+const asked = new Map<string, Promise<any>>();
+function shared(path: string, body?: unknown): Promise<any> {
+  const known = asked.get(path);
+  if (known) return known;
+  const answer = call(path, body);
+  asked.set(path, answer);
+  const forget = () => setTimeout(() => asked.delete(path), 150);
+  answer.then(forget, forget);
+  return answer;
+}
+
 async function call(path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<any> {
   let response: Response;
   try {
     response = await fetch(path, { method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch { throw new ApiError(0, 'Orka is not running. Start its services and try again.'); }
   const data = await response.json().catch(() => ({}));
-  if (response.ok) return data;
+  if (response.ok) {
+    // Something may have changed, so nobody should be handed a list from before.
+    if (method !== 'GET' && path !== '/api/definition/workflowdefinitions') asked.clear();
+    return data;
+  }
   if (response.status === 401 && !path.startsWith('/api/auth/')) { signedOut(); throw new ApiError(401, 'Sign in again to go on.'); }
   // This development server answers 500 or 502 without a body when it cannot reach a service.
   const down = response.status >= 500 && !messageOf(data) && !response.headers.get('content-type')?.includes('json');
@@ -34,6 +50,11 @@ export const createAccount = (ticket: string, username: string) => call('/api/au
 export const signOut = () => call('/api/auth/sign-out', {});
 export const saveSettings = (settings: { taskEmails: boolean }): Promise<Session> => call('/api/me', settings, 'PUT');
 
+// ---- people ----
+export const findUsers = async (start: string): Promise<string[]> => (await call(`/api/users?q=${encodeURIComponent(start)}`)).usernames ?? [];
+/** Those of the names that nobody has. */
+export const unknownUsers = async (names: string[]): Promise<string[]> => (names.length === 0 ? [] : (await call(`/api/users/unknown?${new URLSearchParams(names.map((n) => ['names', n]))}`)).usernames ?? []);
+
 // ---- workflows ----
 export interface Definition {
   id: string; name: string; description: string; version: number; createdBy: string; createdAt: string; openable: boolean; tasks: string[];
@@ -41,7 +62,7 @@ export interface Definition {
 }
 const definitionOf = (d: any): Definition => ({ id: d.id, name: d.name ?? '', version: d.version ?? 0, createdBy: d.createdBy ?? '', createdAt: d.createdAt ?? '', openable: d.openable ?? false, tasks: d.taskNames ?? [],
   description: d.description ?? '', paused: d.paused ?? false, cron: d.cron ?? '', zone: d.zone ?? '', nextRunAt: d.nextRunAt ?? '', scheduleProblem: d.scheduleProblem ?? '', manageable: d.manageable ?? false, startable: d.startable ?? false });
-export const definitions = async (): Promise<Definition[]> => ((await call('/api/definition/workflowdefinitions', {})).workflowDefinitions ?? []).map(definitionOf);
+export const definitions = async (): Promise<Definition[]> => ((await shared('/api/definition/workflowdefinitions', {})).workflowDefinitions ?? []).map(definitionOf);
 /** Pause and schedule. They belong to all versions of the workflow. */
 export const saveWorkflowSettings = async (id: string, settings: { paused?: boolean; cron?: string; zone?: string }): Promise<Definition> => definitionOf(await call(`/api/definition/workflowdefinitions/${id}/settings`, settings));
 /** The definition as it was submitted. */
@@ -62,12 +83,12 @@ export const isOver = (status: string) => status === 'COMPLETED' || status === '
 
 export interface Task {
   id: string; name: string; state: string; kind: string; status: string; retries: number; startedAt: string; completedAt: string;
-  run: string; workflow: string; runStatus: string; waitingForYou: boolean; waitingSince: string; retryable: boolean;
+  run: string; workflow: string; runStatus: string; waitingForYou: boolean; waitingSince: string; retryable: boolean; dueAt: string;
 }
 const taskOf = (t: any): Task => ({
   id: t.id, name: t.taskDefinitionName ?? '', state: t.currentStateDefinitionName ?? '', kind: t.currentInternalState ?? '', status: t.status ?? '', retries: t.retryCount ?? 0,
   startedAt: t.startedAt ?? '', completedAt: t.completedAt ?? '', run: t.workflowRunId ?? '', workflow: t.workflowDefinitionName ?? '', runStatus: t.workflowRunStatus ?? '',
-  waitingForYou: t.waitingForYou ?? false, waitingSince: t.waitingSince ?? '', retryable: t.retryable ?? false,
+  waitingForYou: t.waitingForYou ?? false, waitingSince: t.waitingSince ?? '', retryable: t.retryable ?? false, dueAt: t.dueAt ?? '',
 });
 /** A task with the state it is in: what is asked, what it was given and what came out. */
 export interface TaskDetail extends Task { schema: string; input: Record<string, Json>; output: Record<string, Json> }
@@ -75,16 +96,16 @@ const objectOf = (v: any): Record<string, Json> => (v && typeof v === 'object' &
 const detailOf = (r: any): TaskDetail => ({ ...taskOf(r.taskRun ?? {}), schema: r.currentStateRun?.inputSchema || '{"type":"object"}', input: objectOf(r.currentStateRun?.inputValue), output: objectOf(r.currentStateRun?.outputValue) });
 
 const newest = <T extends { startedAt: string }>(items: T[]) => items.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-export const runs = async (): Promise<Run[]> => newest(((await call('/api/run/workflows')).workflowRuns ?? []).map(runOf));
+export const runs = async (): Promise<Run[]> => newest(((await shared('/api/run/workflows')).workflowRuns ?? []).map(runOf));
 /** One line in the history of a run. */
-export interface RunEvent { kind: 'STARTED' | 'ENTERED' | 'ANSWERED' | 'SCRIPT_RETRIED' | 'SCRIPT_FINISHED' | 'SCRIPT_FAILED' | 'TASK_RETRIED' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED'; at: string; task: string; state: string; actor: string; message: string }
+export interface RunEvent { kind: 'STARTED' | 'ENTERED' | 'ANSWERED' | 'SCRIPT_RETRIED' | 'SCRIPT_FINISHED' | 'SCRIPT_FAILED' | 'TIMED_OUT' | 'TASK_RETRIED' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED'; at: string; task: string; state: string; actor: string; message: string }
 const eventOf = (e: any): RunEvent => ({ kind: e.kind, at: e.at ?? '', task: e.taskName ?? '', state: e.stateName ?? '', actor: e.actor ?? '', message: e.message ?? '' });
 export interface RunDetail { run: Run; tasks: TaskDetail[]; events: RunEvent[] }
 export async function run(id: string): Promise<RunDetail> {
   const r = await call(`/api/run/workflow/${id}`);
   return { run: runOf(r.workflowRun), tasks: (r.taskRuns ?? []).map(detailOf), events: (r.events ?? []).map(eventOf).reverse() };
 }
-export const tasks = async (): Promise<Task[]> => newest(((await call('/api/run/tasks')).taskRuns ?? []).map(taskOf));
+export const tasks = async (): Promise<Task[]> => newest(((await shared('/api/run/tasks')).taskRuns ?? []).map(taskOf));
 export const task = async (id: string): Promise<TaskDetail> => detailOf(await call(`/api/run/task/${id}`));
 
 /** Starts a run; each task is given to the people named for it. */
@@ -108,5 +129,5 @@ export const sendInput = (taskRunId: string, values: Record<string, Json>) => ca
 // ---- notifications ----
 export interface Note { id: string; kind: 'TASK_WAITING' | 'RUN_COMPLETED' | 'RUN_FAILED'; title: string; message: string | null; link: string; createdAt: string; read: boolean }
 export interface Notes { unread: number; notifications: Note[] }
-export const notifications = (): Promise<Notes> => call('/api/notifications');
+export const notifications = (): Promise<Notes> => shared('/api/notifications');
 export const markRead = (id?: string): Promise<Notes> => call(`/api/notifications/read${id ? `?id=${id}` : ''}`, {});

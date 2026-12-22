@@ -32,6 +32,8 @@ message TaskRunDTO {
   string waiting_since=19;
   // it halted, and doing its state again could help
   bool retryable=20;
+  // when the answer has to be there; empty when there is no limit
+  string due_at=21;
 }
 
 message GetAllTaskRunsResponse {

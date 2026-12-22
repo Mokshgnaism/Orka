@@ -37,6 +37,7 @@
      "name": "Form",
      "priority": 1,
      "internalState": "WAITING_FOR_INPUT",
+     "answerWithin": 3600,
      "condition": {},
      "inputDefinition": {
       "jsonSchema": "{\"type\":\"object\"}",

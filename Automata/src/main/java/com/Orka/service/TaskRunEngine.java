@@ -108,13 +108,13 @@ public class TaskRunEngine {
     }
 
     /**
-     * The script of this state failed and has no retries left. The task is failed unless a condition
+     * The script of this state failed and has no retries left, or nobody answered in time. The task is failed unless a condition
      * (usually a state_failed one) then moves it to another state.
      */
-    public void markScriptFailed(StateRun stateRun) {
+    public void markFailed(StateRun stateRun) {
         TaskRun taskRun = stateRun.getTaskRun();
         if (taskRun.getCurrentStateRun() == null || !stateRun.getId().equals(taskRun.getCurrentStateRun().getId())) {
-            log.info("Ignoring the failed script of state run {}: the task has already moved on", stateRun.getId());
+            log.info("Ignoring the failure of state run {}: the task has already moved on", stateRun.getId());
             return;
         }
         Instant now = Instant.now();
@@ -137,6 +137,7 @@ public class TaskRunEngine {
         boolean aborted = definition.getInternalState() == ORKA_INTERNAL_STATE.ABORTED;
 
         boolean again = next.getEnteredAt() != null;
+        next.setVisits(next.getVisits() == null ? 1 : next.getVisits() + 1);
         next.setEnteredAt(now);
         // What the last visit left behind must not decide this one: the person is asked anew, the script runs anew.
         if (again) {

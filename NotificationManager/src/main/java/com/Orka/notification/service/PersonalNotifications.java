@@ -65,12 +65,22 @@ public class PersonalNotifications {
             notification.setKind(StoredNotification.TASK_WAITING);
             notification.setAbout("waiting:" + stateRunId + ":" + stateRun.getEnteredAt());
             notification.setTitle("\"" + taskRun.getTaskDefinitionName() + "\" is waiting for you");
-            notification.setMessage("Step \"" + stateRun.getStateDefinition().getName() + "\" of " + name(taskRun.getWorkflowRun()));
+            notification.setMessage("Step \"" + stateRun.getStateDefinition().getName() + "\" of " + name(taskRun.getWorkflowRun()) + within(stateRun.getStateDefinition().getAnswerWithin()));
             notification.setLink("/tasks/" + taskRun.getId());
             notification.setTaskRunId(taskRun.getId());
             notification.setStateRunId(stateRunId);
             add(username, notification, assigned.contains(username));
         }
+    }
+
+    /** Not the time itself: what time it is depends on where the reader is. */
+    static String within(Integer seconds) {
+        if (seconds == null || seconds <= 0) {
+            return "";
+        }
+        long count = seconds >= 172_800 ? seconds / 86_400 : seconds >= 7_200 ? seconds / 3_600 : Math.max(1, seconds / 60);
+        String unit = seconds >= 172_800 ? "day" : seconds >= 7_200 ? "hour" : "minute";
+        return ". It has to be answered within " + count + " " + unit + (count == 1 ? "" : "s");
     }
 
     /** Once one person has answered, the others need not look any more. */
@@ -94,8 +104,10 @@ public class PersonalNotifications {
         }
         boolean failed = run.getStatus() == WorkflowRunStatus.FAILED;
         run.getTaskRuns().forEach(taskRun -> taskAnswered(taskRun.getId()));
-        if (run.getStatus() == WorkflowRunStatus.CANCELLED) {
-            return; // someone's own doing, so no news
+        boolean expected = run.getStatus() == WorkflowRunStatus.CANCELLED // someone's own doing
+                || run.getStatus() == WorkflowRunStatus.COMPLETED && Boolean.TRUE.equals(run.getScheduled()); // happens all the time
+        if (expected) {
+            return;
         }
         for (String username : authorization.usersWith(Action.MANAGE_ACCESS, ResourceRef.workflowRun(workflowRunId))) {
             StoredNotification notification = new StoredNotification();
@@ -107,6 +119,14 @@ public class PersonalNotifications {
             notification.setLink("/runs/" + workflowRunId);
             add(username, notification, failed && username.equals(run.getStartedBy()));
         }
+    }
+
+    /** What someone has read, or left unread for long, is of no use to anyone. */
+    @org.springframework.scheduling.annotation.Scheduled(initialDelay = 600_000, fixedDelay = 86_400_000)
+    @Transactional
+    public void forgetOld() {
+        Instant now = Instant.now();
+        notifications.deleteOld(now.minus(java.time.Duration.ofDays(30)), now.minus(java.time.Duration.ofDays(180)));
     }
 
     /** True while the person's answer is still wanted. */

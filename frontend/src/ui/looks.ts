@@ -18,13 +18,20 @@ export const KINDS: Record<Kind, { name: string; hint: string; icon: LucideIcon 
   cancelled: { name: 'Cancelled', hint: 'The task is stopped here', icon: CircleSlash },
 };
 
+export function timeText(seconds: number): string {
+  const [n, unit] = seconds % 86_400 === 0 ? [seconds / 86_400, 'day'] : seconds % 3600 === 0 ? [seconds / 3600, 'hour'] : [Math.round(seconds / 60), 'minute'];
+  return `${n} ${unit}${n === 1 ? '' : 's'}`;
+}
 export const show = (value: Json): string => (value === true ? 'yes' : value === false ? 'no' : value === null || value === '' ? '?' : typeof value === 'string' ? value : JSON.stringify(value));
 export const fieldName = (path: string): string => path.replace(/^\$\./, '');
 
-export function wireText(wire: Wire): string {
+/** A wire of this kind from someone who is asked is about time, not about a script. */
+export const NO_ANSWER = { name: 'No answer in time', hint: 'When the time to answer is up' };
+
+export function wireText(wire: Wire, fromPerson = false): string {
   if (wire.kind === 'gate') return '';
   if (wire.kind === 'in') return 'is in state';
-  if (wire.kind === 'failed') return 'script failed';
+  if (wire.kind === 'failed') return fromPerson ? 'no answer in time' : 'script failed';
   const compared = wire.op === 'EXISTS' ? OPS.EXISTS.words : `${OPS[wire.op].symbol} ${show(wire.value)}`;
   return wire.kind === 'variable' ? compared : `${fieldName(wire.path) || '?'} ${compared}`;
 }

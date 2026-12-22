@@ -1,5 +1,5 @@
 import { Flag, Plus, Trash2, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Atom } from '../model/condition';
 import { incoming, nodeType, uniqueName } from '../model/graph';
 import { fromFields, toFields, type Field } from '../model/schema';
@@ -7,8 +7,9 @@ import { COMPLETED, FAILED, kindOf, newId, type Doc, type Grant, type Kind, type
 import { useStore } from '../store';
 import { setKind } from './add';
 import { AtomFields, ConditionEditor, KindSelect } from './ConditionEditor';
+import { PersonInput } from './People';
 import { Labelled, PathInput, ValueInput, stateLabel } from './inputs';
-import { KINDS, WIRES } from './looks';
+import { KINDS, NO_ANSWER, WIRES } from './looks';
 
 export function Panel() {
   const doc = useStore((s) => s.doc);
@@ -83,7 +84,7 @@ function Grants({ grants, roles, onChange }: { grants: Grant[]; roles: Record<st
     <>
       {grants.map((g, i) => (
         <div key={i} className="flex gap-1.5">
-          <input className="field" aria-label="Username" placeholder="Username" value={g.username} onChange={(e) => onChange(replaceAt(grants, i, { ...g, username: e.target.value.trim() }))} />
+          <PersonInput value={g.username} onChange={(username) => onChange(replaceAt(grants, i, { ...g, username }))} />
           <select className="field w-auto!" aria-label="Role" value={g.role} onChange={(e) => onChange(replaceAt(grants, i, { ...g, role: e.target.value }))}>
             {!(g.role in roles) && <option value={g.role}>{g.role || 'Choose'}</option>}{Object.entries(roles).map(([role, name]) => <option key={role} value={role}>{name}</option>)}
           </select>
@@ -124,6 +125,7 @@ function StatePanel({ state }: { state: State }) {
         : <button type="button" className="btn btn-line" onClick={() => edit((d) => ({ ...d, start: state.id }))}><Flag size={14} />Start the workflow here</button>}
 
       {kind === 'person' && <Section title="Form" hint="What the person fills in."><Fields schema={state.inputSchema} onChange={(inputSchema) => set({ inputSchema }, 'form')} /></Section>}
+      {kind === 'person' && <TimeLimit seconds={state.answerWithin ?? 0} onChange={(answerWithin) => set({ answerWithin: answerWithin || undefined }, 'answerWithin')} />}
       {kind === 'script' && <ScriptSection state={state} set={set} />}
       <Section title="Enter when" hint={isStart ? 'The start is entered by itself. A condition here is only needed to come back to it.' : undefined}><ConditionEditor target={state.id} /></Section>
       <Section title="Data it receives" hint="Copied in from elsewhere in the workflow."><Mappings state={state} onChange={(mappings) => set({ mappings }, 'mappings')} /></Section>
@@ -138,6 +140,19 @@ function StatePanel({ state }: { state: State }) {
         </div>
       </details>
     </>
+  );
+}
+
+const UNITS = { 60: 'minutes', 3600: 'hours', 86400: 'days' };
+function TimeLimit({ seconds, onChange }: { seconds: number; onChange: (seconds: number) => void }) {
+  const [unit, setUnit] = useState(seconds % 86_400 === 0 && seconds > 0 ? 86_400 : seconds % 3600 === 0 ? 3600 : 60);
+  return (
+    <Section title="Time to answer" hint={seconds ? 'After that, a “No answer in time” wire can lead on. Without one the run stops.' : 'Leave it empty to wait as long as it takes.'}>
+      <div className="flex gap-1.5">
+        <input className="field" type="number" min={1} step={1} aria-label="Time to answer" placeholder="No limit" value={seconds ? seconds / unit : ''} onChange={(e) => onChange(Math.max(0, Math.round(Number(e.target.value) * unit)))} />
+        <select className="field w-auto!" aria-label="Unit" value={unit} onChange={(e) => { const next = Number(e.target.value); setUnit(next); onChange((seconds / unit) * next); }}>{Object.entries(UNITS).map(([size, name]) => <option key={size} value={size}>{name}</option>)}</select>
+      </div>
+    </Section>
   );
 }
 
@@ -284,7 +299,7 @@ function WirePanel({ wire }: { wire: Wire }) {
   return (
     <>
       <div className="space-y-2 border-l-4 pl-3" style={{ borderColor: WIRES[wire.kind].color }}>
-        <KindSelect atom={atom} onChange={onChange} /><p className="text-xs text-muted">{WIRES[wire.kind].hint}</p>
+        <KindSelect atom={atom} onChange={onChange} /><p className="text-xs text-muted">{wire.kind === 'failed' && doc.states.some((s) => s.id === wire.from && kindOf(s) === 'person') ? NO_ANSWER.hint : WIRES[wire.kind].hint}</p>
         <AtomFields atom={atom} onChange={onChange} />
       </div>
       <p>Leads to <b>{name(wire.to)}</b></p>

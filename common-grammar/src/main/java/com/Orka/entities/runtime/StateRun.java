@@ -36,8 +36,17 @@ public class StateRun {
 
     private Instant exitedAt;
 
+    /** How often the task has been in this state. */
+    private Integer visits;
+
     /** When the person's complete answer, or the script's result, arrived. Null while it is still awaited. */
     private Instant answeredAt;
+
+    /** @return when the answer has to be there; null when there is no limit or nothing is awaited */
+    public Instant dueAt() {
+        Integer within = stateDefinition == null ? null : stateDefinition.getAnswerWithin();
+        return within == null || within <= 0 || enteredAt == null || answeredAt != null ? null : enteredAt.plusSeconds(within);
+    }
 
     /** When someone last sent (part of) an answer. Values the workflow filled in beforehand do not count as one. */
     private Instant inputProvidedAt;

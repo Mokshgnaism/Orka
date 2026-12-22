@@ -1,5 +1,6 @@
 package com.Orka.service;
 
+import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.WorkflowRunRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,9 +21,23 @@ public class RunSweeper {
     private final WorkflowRunRepository workflowRuns;
     private final WorkflowRunEngine engine;
 
-    public RunSweeper(WorkflowRunRepository workflowRuns, WorkflowRunEngine engine) {
+    private final StateRunRepository stateRuns;
+
+    public RunSweeper(WorkflowRunRepository workflowRuns, StateRunRepository stateRuns, WorkflowRunEngine engine) {
+        this.stateRuns = stateRuns;
         this.workflowRuns = workflowRuns;
         this.engine = engine;
+    }
+
+    @Scheduled(initialDelay = 20_000, fixedDelay = 5_000)
+    public void timeOut() {
+        for (UUID stateRunId : stateRuns.findOverdue(Instant.now())) {
+            try {
+                stateRuns.findWorkflowRunId(stateRunId).ifPresent(runId -> engine.timeOut(runId, stateRunId));
+            } catch (RuntimeException e) {
+                log.warn("State run {} is overdue but could not be ended: {}", stateRunId, e.toString());
+            }
+        }
     }
 
     @Scheduled(initialDelayString = "${orka.sweep-ms:60000}", fixedDelayString = "${orka.sweep-ms:60000}")

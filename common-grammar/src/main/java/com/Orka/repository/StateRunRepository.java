@@ -7,6 +7,15 @@ import org.springframework.stereotype.Repository;
 import java.util.UUID;
 @Repository
 public interface StateRunRepository extends JpaRepository<StateRun, UUID> {
+    /** States whose person has let the time pass. */
+    @org.springframework.data.jpa.repository.Query(value = """
+            SELECT sr.id FROM state_run sr JOIN task_run tr ON tr.current_state_run_id = sr.id JOIN workflow_run wr ON wr.id = tr.workflow_run_id
+            JOIN state_definition sd ON sd.id = sr.state_definition_id
+            WHERE wr.status = 1 AND sr.answered_at IS NULL AND sd.internal_state = 'WAITING_FOR_INPUT' AND sd.answer_within > 0
+              AND sr.entered_at + make_interval(secs => sd.answer_within) <= :now
+            """, nativeQuery = true)
+    java.util.List<UUID> findOverdue(@org.springframework.data.repository.query.Param("now") java.time.Instant now);
+
     /** Scripts that should be running but were never started, for example because Kafka could not be reached. */
     @org.springframework.data.jpa.repository.Query("""
             SELECT sr.id FROM StateRun sr JOIN sr.taskRun tr JOIN tr.workflowRun wr JOIN sr.stateDefinition sd

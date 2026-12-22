@@ -12,7 +12,7 @@ const NAMES: Record<Kind, string> = { person: 'Ask', script: 'Run', step: 'Step'
 export function setKind(state: State, kind: Kind): State {
   const internal = { person: 'WAITING_FOR_INPUT', script: 'RUNNING', step: 'RUNNING', done: 'COMPLETED', cancelled: 'ABORTED' } as const;
   return {
-    ...state, internal: internal[kind], script: kind === 'script' ? state.script ?? newScript() : null,
+    ...state, internal: internal[kind], answerWithin: kind === 'person' ? state.answerWithin : undefined, script: kind === 'script' ? state.script ?? newScript() : null,
     inputSchema: kind === 'person' && state.inputSchema === EMPTY_SCHEMA ? ASK_FORM : state.inputSchema,
   };
 }

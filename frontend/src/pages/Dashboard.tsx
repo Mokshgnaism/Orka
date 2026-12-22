@@ -4,7 +4,7 @@ import { groupVersions } from '../model/workflows';
 import { Link, useParam } from '../router';
 import { Choices, Empty, Loading, Page, Time } from '../ui/page';
 import { STATUS, Square, runStatus, taskStatus, type StatusKey } from '../ui/status';
-import { TaskRow } from '../ui/TaskRow';
+import { TaskRow, mostUrgent } from '../ui/TaskRow';
 
 const DAY = 86_400_000;
 const SPANS: Record<string, number> = { '': DAY, week: 7 * DAY, month: 30 * DAY, all: Infinity };
@@ -13,7 +13,7 @@ export function Dashboard() {
   const { data, problem } = useLive(async () => { const [r, t, d] = await Promise.all([runs(), tasks(), definitions()]); return { runs: r, tasks: t, workflows: groupVersions(d) }; });
   const [span, setSpan] = useParam('time');
   if (!data) return <Page title="Dashboard"><Loading problem={problem} /></Page>;
-  const mine = data.tasks.filter((t) => t.waitingForYou).sort((a, b) => a.waitingSince.localeCompare(b.waitingSince));
+  const mine = data.tasks.filter((t) => t.waitingForYou).sort(mostUrgent);
   const stopped = data.runs.filter((r) => r.status === 'FAILED');
   const retried = data.tasks.filter((t) => t.retries > 0 && !isOver(t.runStatus));
   const since = Date.now() - (SPANS[span] ?? DAY);

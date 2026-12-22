@@ -48,4 +48,8 @@ public class StoredNotification {
     private Instant nextEmailAt;
     private int emailTries;
     private Instant emailedAt;
+
+    /** Reminders sent after the first email. */
+    @Column(nullable = false, columnDefinition = "integer not null default 0")
+    private int reminders;
 }

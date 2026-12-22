@@ -13,7 +13,7 @@ import { Answer } from '../ui/Answer';
 import { Canvas } from '../ui/Canvas';
 import { Grid, Legend, RunBars } from '../ui/Grid';
 import { Logs } from '../ui/Logs';
-import { Choices, Empty, Loading, Page, Tabs, Time, Values, duration, moment } from '../ui/page';
+import { Choices, Due, Empty, Loading, Page, Tabs, Time, Values, duration, moment } from '../ui/page';
 import { Badge, Square, runStatus, runWord, taskStatus, taskWord } from '../ui/status';
 import { Timeline } from '../ui/Timeline';
 import { PauseSwitch, ScheduleDialog, StartDialog, openInBuilder, scheduleText } from '../ui/WorkflowActions';
@@ -208,7 +208,7 @@ function TaskCard({ task: t, to, reload }: { task: TaskDetail; to: string; reloa
   return (
     <section aria-label={t.name} className="rounded-lg border border-line p-3">
       <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 font-semibold break-words"><Link to={to} className="hover:text-accent">{t.name}</Link></h2><Badge status={taskStatus(t)}>{taskWord(t)}</Badge></div>
-      {t.state && <p className="text-muted">At “{t.state}”{t.retries > 0 ? `, ${t.retries} ${t.retries === 1 ? 'retry' : 'retries'}` : ''}</p>}
+      {t.state && <p className="text-muted">At “{t.state}”{t.retries > 0 ? `, ${t.retries} ${t.retries === 1 ? 'retry' : 'retries'}` : ''}{t.dueAt && <span className="ml-3"><Due at={t.dueAt} /></span>}</p>}
       {t.waitingForYou && <div className="mt-3"><Answer key={t.waitingSince} taskRun={t.id} schema={t.schema} given={t.input} onSent={reload} /></div>}
       {Object.keys(t.output).length > 0 && <div className="mt-2 border-t border-line pt-2"><Values values={Object.entries(t.output)} /></div>}
       <RetryButton task={t} reload={reload} />
@@ -223,7 +223,7 @@ function RetryButton({ task: t, reload }: { task: TaskDetail; reload: () => void
 
 const EVENTS: Record<RunEvent['kind'], (e: RunEvent) => string> = {
   STARTED: () => 'Run started', ENTERED: (e) => `Entered “${e.state}”`, ANSWERED: (e) => `Answered “${e.state}”`, SCRIPT_RETRIED: (e) => `Script of “${e.state}” tried again`,
-  SCRIPT_FINISHED: (e) => `Script of “${e.state}” finished`, SCRIPT_FAILED: (e) => `Script of “${e.state}” failed`, TASK_RETRIED: (e) => `“${e.state}” done again`,
+  SCRIPT_FINISHED: (e) => `Script of “${e.state}” finished`, SCRIPT_FAILED: (e) => `Script of “${e.state}” failed`, TIMED_OUT: (e) => `Nobody answered “${e.state}” in time`, TASK_RETRIED: (e) => `“${e.state}” done again`,
   COMPLETED: () => 'Run completed', FAILED: () => 'Run failed', STOPPED: () => 'Run stopped', CANCELLED: () => 'Run cancelled',
 };
 function Events({ events }: { events: RunEvent[] }) {

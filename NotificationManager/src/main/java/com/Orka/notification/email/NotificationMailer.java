@@ -22,6 +22,7 @@ import java.util.UUID;
 @Service
 public class NotificationMailer {
     static final int MAX_TRIES = 6;
+    static final int MAX_REMINDERS = 3;
 
     private final StoredNotificationRepository notifications;
     private final StateRunRepository stateRuns;
@@ -29,10 +30,14 @@ public class NotificationMailer {
     private final TransactionTemplate transactions;
     private final String from;
     private final String orkaUrl;
+    /** How long after an email the next reminder follows; zero for never. */
+    private final Duration remindAfter;
 
     public NotificationMailer(StoredNotificationRepository notifications, StateRunRepository stateRuns, JavaMailSender sender,
                               TransactionTemplate transactions, @Value("${notification.mail.from}") String from,
-                              @Value("${notification.orka-url}") String orkaUrl) {
+                              @Value("${notification.orka-url}") String orkaUrl,
+                              @Value("${notification.remind-after:24h}") Duration remindAfter) {
+        this.remindAfter = remindAfter;
         this.notifications = notifications;
         this.stateRuns = stateRuns;
         this.sender = sender;
@@ -62,7 +67,11 @@ public class NotificationMailer {
         try {
             sender.send(message(notification));
             notification.setEmailedAt(Instant.now());
-            notification.setNextEmailAt(null);
+            notification.setEmailTries(0);
+            // Someone who has not answered is reminded, a few times. The check above ends it once the task is done.
+            boolean remind = notification.getKind().equals(StoredNotification.TASK_WAITING) && remindAfter.isPositive() && notification.getReminders() < MAX_REMINDERS;
+            notification.setNextEmailAt(remind ? Instant.now().plus(remindAfter) : null);
+            notification.setReminders(notification.getReminders() + 1);
         } catch (MailException e) {
             int tries = notification.getEmailTries() + 1;
             notification.setEmailTries(tries);
@@ -77,7 +86,7 @@ public class NotificationMailer {
         message.setFrom(from);
         message.setTo(notification.getEmailTo());
         // Names are typed by people; a line break in one must not reach the subject.
-        message.setSubject(notification.getTitle().replaceAll("\\s+", " "));
+        message.setSubject((notification.getReminders() > 0 ? "Reminder: " : "") + notification.getTitle().replaceAll("\\s+", " "));
         message.setText("""
                 %s
                 %s

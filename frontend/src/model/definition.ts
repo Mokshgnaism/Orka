@@ -71,6 +71,7 @@ export function toDefinition(doc: Doc): Definition {
         inputDefinition: { jsonSchema: s.inputSchema, inputBindings: s.mappings.map(mapping) },
         outputDefinition: { jsonSchema: s.outputSchema },
         ...(s.script ? { scriptDefinition: script(s.script) } : {}),
+        ...(s.answerWithin ? { answerWithin: s.answerWithin } : {}),
       })),
     })),
     completedCondition: condition(COMPLETED, 'completed'),
@@ -162,6 +163,7 @@ export function fromDefinition(json: Json): Doc {
         id: newId('s'), task: task.id, name: s.text('name'), internal: s.oneOf('internalState', INTERNAL), priority: s.number('priority'), pos: { x: 0, y: 0 },
         inputSchema: s.child('inputDefinition').text('jsonSchema') || EMPTY_SCHEMA, outputSchema: s.child('outputDefinition').text('jsonSchema') || EMPTY_SCHEMA,
         mappings: [],
+        ...(s.number('answerWithin') > 0 ? { answerWithin: s.number('answerWithin') } : {}),
         script: s.has('scriptDefinition') ? {
           name: sd.text('scriptName'), image: sd.text('dockerImage'), command: sd.text('entryCommand'), version: sd.number('version'),
           timeout: sd.number('timeout'), maxRetries: sd.number('maxRetries'),

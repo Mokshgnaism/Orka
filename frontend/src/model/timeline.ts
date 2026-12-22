@@ -22,7 +22,7 @@ export function staysOf({ run, tasks, events }: RunDetail, now: number): Stay[] 
     } else if (current && current.state === e.state) {
       if (e.kind === 'ANSWERED') current.status = 'completed';
       if (e.kind === 'SCRIPT_FINISHED') current.status = 'completed';
-      if (e.kind === 'SCRIPT_FAILED') { current.status = 'failed'; current.to = at; }
+      if (e.kind === 'SCRIPT_FAILED' || e.kind === 'TIMED_OUT') { current.status = 'failed'; current.to = at; }
     }
   }
   for (const [name, stay] of open) {

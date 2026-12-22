@@ -22,7 +22,7 @@ class RunSweeperTest {
         doThrow(new IllegalArgumentException("Unknown condition")).when(engine).recover(broken);
         doThrow(new CannotAcquireLockException("busy")).when(engine).recover(busy);
 
-        new RunSweeper(runs, engine).sweep();
+        new RunSweeper(runs, mock(com.Orka.repository.StateRunRepository.class), engine).sweep();
 
         verify(engine).giveUp(eq(broken), any());
         verify(engine, never()).giveUp(eq(busy), any());

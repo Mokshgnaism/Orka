@@ -2,7 +2,7 @@ spring:
   grpc:
     server:
       # Nothing in here asks who is calling, so only this computer may call. Containers set 0.0.0.0 and are not published.
-      host: ${ORKA_BIND:127.0.0.1}
+      address: ${ORKA_BIND:127.0.0.1}
       port: 7070
 
   kafka:

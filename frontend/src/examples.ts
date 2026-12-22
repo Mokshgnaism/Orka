@@ -75,3 +75,23 @@ export function gatesExample(): Doc {
     [COMPLETED, wire('in', 'Launch.Go ahead')],
   ]);
 }
+
+/** Goes back and forth until the text is good, and reminds nobody forever: the review has a time limit. */
+export function reviewExample(): Doc {
+  const doc = build('Draft and review', {
+    Text: {
+      Write: { internal: 'WAITING_FOR_INPUT', form: [field('text', 'Your text', 'text')] },
+      Review: { internal: 'WAITING_FOR_INPUT', form: [field('good', 'Is it good?', 'yesno'), field('comment', 'What should change?', 'text', false)] },
+      Published: { internal: 'COMPLETED' }, 'Nobody reviewed it': { internal: 'ABORTED' },
+    },
+  });
+  doc.states.find((s) => s.name === 'Review')!.answerWithin = 3 * 86_400;
+  return finish(doc, [
+    ['s:Text.Write', wire('input', 'Text.Review', '$.good', 'EQUAL', false)],
+    ['s:Text.Review', wire('input', 'Text.Write', '$.text', 'EXISTS')],
+    ['s:Text.Published', wire('input', 'Text.Review', '$.good', 'EQUAL', true)],
+    ['s:Text.Nobody reviewed it', wire('failed', 'Text.Review')],
+    [COMPLETED, wire('in', 'Text.Published')],
+    [FAILED, wire('in', 'Text.Nobody reviewed it')],
+  ]);
+}

@@ -3,7 +3,7 @@ import { useLive } from '../live';
 import { useParam } from '../router';
 import { Choices, Empty, Loading, Page } from '../ui/page';
 import { taskStatus } from '../ui/status';
-import { TaskRow } from '../ui/TaskRow';
+import { TaskRow, mostUrgent } from '../ui/TaskRow';
 
 const FILTERS: Record<string, (t: Task) => boolean> = {
   '': (t) => t.waitingForYou, active: (t) => t.status === 'RUNNING' && t.runStatus === 'RUNNING', retried: (t) => t.retries > 0,
@@ -16,7 +16,7 @@ export function Tasks() {
   const [search, setSearch] = useParam('q');
   const words = search.toLowerCase();
   const list = data?.filter(FILTERS[show] ?? FILTERS['']).filter((t) => `${t.name} ${t.workflow} ${t.state}`.toLowerCase().includes(words))
-    .sort((a, b) => (show === '' ? b.waitingSince.localeCompare(a.waitingSince) : 0));
+    .sort((a, b) => (show === '' ? mostUrgent(a, b) : 0));
   return (
     <Page title="Tasks">
       <div className="mb-4 flex flex-wrap gap-3">

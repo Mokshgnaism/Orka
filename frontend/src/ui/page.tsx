@@ -30,6 +30,13 @@ export function ago(time: string, now = Date.now()): string {
   }
   return new Date(time).toLocaleDateString();
 }
+/** When something has to be done by; stands out once there is little time left. */
+export function Due({ at }: { at: string }) {
+  const left = Date.parse(at) - Date.now();
+  if (Number.isNaN(left)) return null;
+  const text = left <= 0 ? 'Time is up' : `Due in ${duration(new Date(0).toISOString(), new Date(left).toISOString())}`;
+  return <time dateTime={at} title={new Date(at).toLocaleString()} className="font-medium whitespace-nowrap" style={{ color: left < 3_600_000 ? 'var(--failed)' : undefined }}>{text}</time>;
+}
 export const Time = ({ at }: { at: string }) => (at ? <time dateTime={at} title={new Date(at).toLocaleString()} className="whitespace-nowrap">{ago(at)}</time> : null);
 
 export function duration(from: string, to: string, now = Date.now()): string {

@@ -5,6 +5,7 @@ import com.Orka.entities.condition.Condition;
 import com.Orka.ENUM.status.StateRunStatus;
 import com.Orka.ENUM.status.TaskRunStatus;
 import com.Orka.ENUM.status.WorkflowRunStatus;
+import com.Orka.ENUM.typeEnums.ORKA_INTERNAL_STATE;
 import com.Orka.entities.condition.EvaluationContext;
 import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.publisher.StateRunEventPublisher;
@@ -27,6 +28,8 @@ import java.util.stream.Collectors;
 @Slf4j
 @Transactional
 public class WorkflowRunEngine {
+    static final int MAX_VISITS = 1000;
+
     private final WorkflowRunRepository workflowRunRepository;
     private final TaskRunEngine taskRunEngine;
     private final StateRunEngine stateRunEngine;
@@ -67,6 +70,11 @@ public class WorkflowRunEngine {
         advanceTasks(workflowRun);
 
         EvaluationContext evaluationContext = new EvaluationContext(workflowRun,workflowRun.getWorkflowDefinition());
+        String endless = endlessReason(workflowRun);
+        if(endless != null){
+            finish(workflowRun, WorkflowRunStatus.FAILED, endless);
+            return workflowRunRepository.save(workflowRun);
+        }
         // Definitions created before these conditions existed have none.
         if(isSatisfied(workflowRun.getWorkflowDefinition().getCompletedCondition(), evaluationContext)){
             finish(workflowRun, WorkflowRunStatus.COMPLETED, null);
@@ -94,8 +102,26 @@ public class WorkflowRunEngine {
                             stateRun.setAnsweredAt(Instant.now());
                             events.save(RunEvent.of(failed ? RunEvent.Kind.SCRIPT_FAILED : RunEvent.Kind.SCRIPT_FINISHED, stateRun, null, error));
                             if(failed)
-                                taskRunEngine.markScriptFailed(stateRun);
+                                taskRunEngine.markFailed(stateRun);
                         }));
+        advanceWorkflow(workflowRunId, false);
+    }
+
+    /** Nobody answered in time. The state counts as failed, so a wire for that can lead on. */
+    public void timeOut(UUID workflowRunId, UUID stateRunId){
+        WorkflowRun workflowRun = workflowRunRepository.findByIdForUpdate(workflowRunId).orElse(null);
+        if(workflowRun == null || workflowRun.getStatus() != WorkflowRunStatus.RUNNING)
+            return;
+        // Read again now that the run is locked: the answer may just have come.
+        StateRun late = workflowRun.getTaskRuns().stream().map(TaskRun::getCurrentStateRun)
+                .filter(current -> current != null && stateRunId.equals(current.getId()))
+                .filter(current -> current.dueAt() != null && !current.dueAt().isAfter(Instant.now()))
+                .findFirst().orElse(null);
+        if(late == null)
+            return;
+        late.setAnsweredAt(Instant.now());
+        taskRunEngine.markFailed(late);
+        events.save(RunEvent.of(RunEvent.Kind.TIMED_OUT, late, null, null));
         advanceWorkflow(workflowRunId, false);
     }
 
@@ -158,6 +184,16 @@ public class WorkflowRunEngine {
         log.warn("Workflow run {} still changing after {} passes; its conditions probably form a cycle", workflowRun.getId(), maxPasses);
     }
 
+    /** A loop that no person is part of can go on for ever, running its scripts again and again. */
+    private static String endlessReason(WorkflowRun workflowRun){
+        return workflowRun.getTaskRuns().stream()
+                .flatMap(taskRun -> taskRun.getStateRuns().stream())
+                .filter(stateRun -> stateRun.getVisits() != null && stateRun.getVisits() > MAX_VISITS)
+                .map(stateRun -> "Task \"%s\" was in \"%s\" more than %d times. The workflow seems to go round in circles."
+                        .formatted(stateRun.getTaskRun().getTaskDefinitionName(), stateRun.getStateDefinition().getName(), MAX_VISITS))
+                .findFirst().orElse(null);
+    }
+
     private void finish(WorkflowRun workflowRun, WorkflowRunStatus status, String reason){
         workflowRun.setStatus(status);
         workflowRun.setStatusReason(reason);
@@ -197,7 +233,9 @@ public class WorkflowRunEngine {
                 .map(taskRun -> {
                     String state = taskRun.getCurrentStateRun().getStateDefinition().getName();
                     return taskRun.getCurrentStateRun().getStatus() == StateRunStatus.FAILED
-                            ? "The script in \"%s\" of task \"%s\" failed, and nothing says what to do then.".formatted(state, taskRun.getTaskDefinitionName())
+                            ? taskRun.getCurrentStateRun().getStateDefinition().getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT
+                            ? "Nobody answered \"%s\" of task \"%s\" in time, and nothing says what to do then.".formatted(state, taskRun.getTaskDefinitionName())
+                            : "The script in \"%s\" of task \"%s\" failed, and nothing says what to do then.".formatted(state, taskRun.getTaskDefinitionName())
                             : "Task \"%s\" stopped at \"%s\": no condition leads on from there.".formatted(taskRun.getTaskDefinitionName(), state);
                 })
                 .collect(Collectors.joining(" "));

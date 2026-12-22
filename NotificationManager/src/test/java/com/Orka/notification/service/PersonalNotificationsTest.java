@@ -47,7 +47,7 @@ class PersonalNotificationsTest {
     private final PersonalNotifications service = new PersonalNotifications(
             notifications, stateRuns, workflowRuns, users, authorization, mock(NotificationSessionRegistry.class), true);
     private final NotificationMailer mailer = new NotificationMailer(notifications, stateRuns, mail,
-            new TransactionTemplate(mock(PlatformTransactionManager.class)), "orka@orka.test", "http://orka.test");
+            new TransactionTemplate(mock(PlatformTransactionManager.class)), "orka@orka.test", "http://orka.test", java.time.Duration.ofHours(24));
 
     private final Map<String, StoredNotification> stored = new LinkedHashMap<>();
     private final WorkflowRun run = new WorkflowRun();
@@ -182,5 +182,21 @@ class PersonalNotificationsTest {
         service.runFinished(run.getId());
         assertThat(stored).hasSize(1);
         assertThat(emailed()).isEmpty();
+    }
+
+    @Test
+    void someoneWhoDoesNotAnswerIsRemindedThreeTimesAtMost() {
+        service.taskWaiting(asking.getId());
+        for (int day = 0; day < 6; day++) {
+            mailer.sendDue();
+            stored.values().stream().filter(n -> n.getNextEmailAt() != null).forEach(n -> {
+                assertThat(n.getNextEmailAt()).isAfter(Instant.now().plusSeconds(23 * 3600));
+                n.setNextEmailAt(Instant.now().minusSeconds(1));
+            });
+        }
+        org.mockito.ArgumentCaptor<SimpleMailMessage> sent = org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+        long people = stored.values().stream().filter(n -> n.getEmailTo() != null).count();
+        verify(mail, times((int) people * 4)).send(sent.capture());
+        assertThat(sent.getAllValues()).filteredOn(m -> m.getSubject().startsWith("Reminder: ")).hasSize((int) people * 3);
     }
 }

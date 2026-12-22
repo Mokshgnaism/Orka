@@ -23,4 +23,6 @@ message StateDefinition {
   OutputDefinition output_definition = 6;
 
   ScriptDefinition script_definition = 7;
+  // for a state that waits for a person: seconds until it counts as failed, as a script does. 0 means no limit
+  int32 answer_within = 8;
 }
