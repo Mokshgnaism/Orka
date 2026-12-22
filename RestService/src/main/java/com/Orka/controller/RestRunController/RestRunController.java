@@ -89,7 +89,7 @@ public class RestRunController {
     @PutMapping("/api/run/task/{id}/assignees")
     public ResponseEntity<ProtoHttpResponse> assign(@PathVariable String id, @RequestBody Assignees body) {
         return answer(runManagerClient.assign(AssignTaskRequest.newBuilder().setId(id).setUsername(currentUser().getUsername())
-                .addAllAssignees(body.assignees() == null ? java.util.List.of() : body.assignees()).build()));
+                .addAllAssignees(body.assignees() == null ? java.util.List.of() : body.assignees().stream().filter(name -> name != null && !name.isBlank()).map(String::strip).toList()).build()));
     }
 
     /** What the scripts of a task printed, also while they run. */

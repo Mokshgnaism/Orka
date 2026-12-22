@@ -146,8 +146,8 @@ public class DefinitionManagerService {
         } catch (IllegalArgumentException | java.util.NoSuchElementException e) {
             throw Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException();
         }
-        WorkflowSettings entry = settings.findByCreatorNameAndName(definition.getCreatorName(), definition.getName())
-                .orElseGet(() -> new WorkflowSettings(definition.getCreatorName(), definition.getName()));
+        settings.createIfMissing(definition.getCreatorName(), definition.getName());
+        WorkflowSettings entry = settings.findForUpdate(definition.getCreatorName(), definition.getName()).orElseThrow();
         if (request.hasCron()) {
             entry.setCron(request.getCron().isBlank() ? null : request.getCron().trim());
             entry.setZone(request.getZone().isBlank() ? "UTC" : request.getZone());

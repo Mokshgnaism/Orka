@@ -254,6 +254,7 @@ class DefinitionManagerServiceTest {
         WorkflowDefinition workflow = TestFixtures.persistedWorkflowDefinition();
         when(workflowDefinitionRepository.findById(workflow.getId())).thenReturn(java.util.Optional.of(workflow));
         when(settings.findByCreatorNameAndName(any(), any())).thenReturn(java.util.Optional.empty());
+        when(settings.findForUpdate(any(), any())).thenReturn(java.util.Optional.of(new com.Orka.entities.definition.WorkflowSettings(workflow.getCreatorName(), workflow.getName())));
         var request = com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest.newBuilder().setId(workflow.getId().toString()).setUsername("ann");
 
         definitionManagerService.updateSettings(request.setCron("0 9 * * 1-5").setZone("Asia/Kolkata").build());

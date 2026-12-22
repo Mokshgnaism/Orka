@@ -225,4 +225,9 @@ class WorkflowDefinitionAssemblerTest {
         request.getTaskDefinitionsBuilder(0).setDescription("what to do");
         assertEquals("what to do", WorkflowDefinitionAssembler.assembleWorkflowDefinition(request.build()).getTasks().getFirst().getDescription());
     }
+
+    @Test
+    void aConditionOfNoKindIsRefused() {
+        assertTrue(refusal(completedWhen("c", com.Orka.apiContract.generated.AtomicCondition.newBuilder().setName("c").build())).contains("nothing to check"));
+    }
 }

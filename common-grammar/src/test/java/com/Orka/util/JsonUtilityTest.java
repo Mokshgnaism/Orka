@@ -19,4 +19,12 @@ class JsonUtilityTest {
     void aNestedPathThatIsNotThereYetIsNull() throws Exception {
         assertThat(JsonUtility.getValue(new ObjectMapper().readTree("{}"), "$.a.b.c")).isNull();
     }
+
+    @org.junit.jupiter.api.Test
+    void aPathWithoutNamesIsRefused() {
+        for (String path : new String[]{"$.", "$..", "$..a", "$.a.", "$.a..b", "$. ", "", "a"}) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> JsonUtility.setValue(null, path, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.numberNode(1)))
+                    .as(path).isInstanceOf(IllegalArgumentException.class);
+        }
+    }
 }

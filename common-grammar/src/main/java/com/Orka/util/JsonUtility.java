@@ -65,6 +65,9 @@ public class JsonUtility {
         String[] parts =
                 jsonPath.substring(2).split("\\.");
 
+        if (parts.length == 0 || java.util.Arrays.stream(parts).anyMatch(String::isBlank) || jsonPath.endsWith(".")) {
+            throw new IllegalArgumentException("a path names the fields one after the other, as in $.address.city");
+        }
         ObjectNode current = root;
 
         for (int i = 0; i < parts.length - 1; i++) {
