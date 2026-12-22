@@ -9,7 +9,7 @@ import { Square, taskStatus, taskWord } from '../ui/status';
 export function TaskDefinitions() {
   const { data, problem } = useLive(async () => { const [d, r, t] = await Promise.all([definitions(), runs(), tasks()]); return { definitions: d, runs: r, tasks: tasksByRun(t) }; });
   const [search, setSearch] = useParam('q');
-  const rows = (data ? groupVersions(data.definitions) : []).flatMap((workflow) => {
+  const rows = (data ? groupVersions(data.definitions).filter((w) => !w.latest.archived) : []).flatMap((workflow) => {
     const own = runsOf(workflow, data!.runs);
     return [...new Set(workflow.versions.flatMap((v) => v.tasks))].map((task) => ({ task, workflow, all: own.map((r) => data!.tasks.get(r.id)?.get(task)).filter((t) => t !== undefined) }));
   }).filter((r) => `${r.task} ${r.workflow.name}`.toLowerCase().includes(search.toLowerCase())).sort((a, b) => a.workflow.name.localeCompare(b.workflow.name) || a.task.localeCompare(b.task));

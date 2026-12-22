@@ -248,3 +248,18 @@ test('a service that is down is named, with what does not work', async ({ page }
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Services' }).getByRole('alert')).toHaveText('Not working now: running scripts.');
 });
+
+test('a waiting task is given to someone else, and a workflow is put away', async ({ page }) => {
+  const mine = { ...WAITING, assignable: true, assignees: ['bob'] };
+  const sent = await fakeOrka(page, { ...FULL, '/api/run/workflow/r1': { workflowRun: RUNS[0], taskRuns: [{ taskRun: mine, currentStateRun: STATE }], events: [] }, '/api/run/task/t1/assignees': {}, '/api/users': { usernames: ['carol'] }, '/api/definition/workflowdefinitions/d1/settings': DEFINITIONS[0] });
+  await page.goto('/runs/r1');
+  await expect(page.getByText('Given to bob')).toBeVisible();
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.getByLabel('Who does this task').first().fill('ca');
+  await page.getByRole('button', { name: 'carol' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Given to bob')).toBeVisible();
+  await page.goto('/workflows/d1');
+  await page.getByRole('button', { name: 'Archive' }).click();
+  await expect.poll(() => sent.filter((r) => !/drafts/.test(r.path)).map((r) => r.body)).toEqual([{ assignees: ['carol'] }, { archived: true }]);
+});

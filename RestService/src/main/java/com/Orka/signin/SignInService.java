@@ -5,6 +5,7 @@ import com.Orka.repository.UserRepository;
 import com.Orka.user.User;
 import com.Orka.util.JwtUtil;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.bcrypt.BCrypt;
@@ -35,14 +36,18 @@ public class SignInService {
     private final CodeMailer mailer;
     private final JwtUtil jwt;
     private final Clock clock;
+    /** Only addresses here can create an account; empty for any. Existing accounts are not affected. */
+    private final List<String> signUpDomains;
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
-    public SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt) {
-        this(codes, users, mailer, jwt, Clock.systemUTC());
+    public SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt,
+                         @Value("${orka.sign-up-domains:}") List<String> signUpDomains) {
+        this(codes, users, mailer, jwt, Clock.systemUTC(), signUpDomains);
     }
 
-    SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt, Clock clock) {
+    SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt, Clock clock, List<String> signUpDomains) {
+        this.signUpDomains = signUpDomains.stream().map(domain -> domain.strip().toLowerCase(Locale.ROOT)).filter(domain -> !domain.isEmpty()).toList();
         this.codes = codes;
         this.users = users;
         this.mailer = mailer;
@@ -96,6 +101,10 @@ public class SignInService {
         entry.setUsedAt(clock.instant());
         User user = users.findFirstByEmailIgnoreCase(email).orElse(null);
         if (user == null) {
+            // Said only now, to someone who has proved that the address is theirs.
+            if (!signUpDomains.isEmpty() && !signUpDomains.contains(email.substring(email.lastIndexOf('@') + 1))) {
+                throw new SignInException(HttpStatus.FORBIDDEN, "Only people with an address at " + String.join(" or ", signUpDomains) + " can create an account here.");
+            }
             return new SignedIn(null, jwt.signUpTicket(email));
         }
         user.setEmailVerified(true);

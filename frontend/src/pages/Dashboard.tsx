@@ -10,7 +10,7 @@ const DAY = 86_400_000;
 const SPANS: Record<string, number> = { '': DAY, week: 7 * DAY, month: 30 * DAY, all: Infinity };
 
 export function Dashboard() {
-  const { data, problem } = useLive(async () => { const [r, t, d] = await Promise.all([runs(), tasks(), definitions()]); return { runs: r, tasks: t, workflows: groupVersions(d) }; });
+  const { data, problem } = useLive(async () => { const [r, t, d] = await Promise.all([runs(), tasks(), definitions()]); return { runs: r, tasks: t, workflows: groupVersions(d).filter((w) => !w.latest.archived) }; });
   const [span, setSpan] = useParam('time');
   if (!data) return <Page title="Dashboard"><Loading problem={problem} /></Page>;
   const mine = data.tasks.filter((t) => t.waitingForYou).sort(mostUrgent);

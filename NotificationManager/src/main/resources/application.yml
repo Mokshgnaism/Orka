@@ -21,6 +21,8 @@ spring:
       ddl-auto: update
 
   kafka:
+    listener:
+      concurrency: 4
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
     consumer:
       group-id: notification-manager

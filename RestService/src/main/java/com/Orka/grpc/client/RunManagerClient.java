@@ -44,6 +44,10 @@ public class RunManagerClient {
         return stub.retryTaskRun(request);
     }
 
+    public com.Orka.apiContract.generated.RunActionResponse assign(com.Orka.apiContract.generated.AssignTaskRequest request){
+        return stub.assignTaskRun(request);
+    }
+
     public com.Orka.apiContract.generated.TaskRunLogs logs(com.Orka.apiContract.generated.RunActionRequest request){
         return stub.getTaskRunLogs(request);
     }

@@ -103,6 +103,34 @@ test('a time limit, and what happens when nobody answers', async ({ page }) => {
   expect(json.taskDefinitions[0].states[0].answerWithin).toBe(172800);
 });
 
+test('what is drawn is saved as a draft, and publishing ends it', async ({ page }) => {
+  const saved = new Map<string, { name: string; document: string }>();
+  let deleted = 0;
+  await fakeOrka(page, { '/create/workflowDefinition': { workflowDefinitionId: 'd1' }, '/api/drafts': () => ({ drafts: [...saved].map(([id, d]) => ({ id, name: d.name, updatedAt: new Date().toISOString() })) }) });
+  await page.route(/\/api\/drafts\/.+/, async (route) => {
+    const id = route.request().url().split('/').at(-1)!;
+    if (route.request().method() === 'PUT') saved.set(id, route.request().postDataJSON());
+    if (route.request().method() === 'DELETE') { saved.delete(id); deleted++; }
+    await route.fulfill({ json: route.request().method() === 'GET' ? saved.get(id) : {} });
+  });
+  await page.goto('/builder');
+  await page.getByLabel('Workflow name').fill('First');
+  await expect.poll(() => [...saved.values()].map((d) => d.name)).toEqual(['First']);
+  // Beginning something else leaves the first one where it is.
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'Example: draft and review' }).click();
+  await page.getByLabel('Workflow name').fill('Second');
+  await expect.poll(() => [...saved.values()].map((d) => d.name).sort()).toEqual(['First', 'Second']);
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: /^First/ }).click();
+  await expect(page.getByLabel('Workflow name')).toHaveValue('First');
+  await expect(node(page, 'Task Approval')).toBeVisible();
+  await page.getByRole('button', { name: 'Publish' }).click();
+  await expect.poll(() => deleted).toBe(1);
+  await page.waitForTimeout(900);
+  expect([...saved.values()].map((d) => d.name)).toEqual(['Second']);
+});
+
 test('the example that goes back and forth has no problems', async ({ page }) => {
   await page.goto('/builder');
   await page.getByRole('button', { name: 'Open' }).click();

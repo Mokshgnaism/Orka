@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import * as api from './api';
+import { useStore } from './store';
 
 export interface Session { username: string; email: string; taskEmails: boolean }
 
@@ -18,6 +19,6 @@ export const useSession = create<Store>()((set) => ({
     try { set({ user: await api.session(), problem: null }); } catch (e) { set({ problem: (e as Error).message }); }
   },
   set: (user) => set({ user }),
-  signOut: async () => { await api.signOut(); set({ user: null }); },
+  signOut: async () => { await api.signOut(); useStore.getState().forget(); set({ user: null }); },
 }));
 api.onSignedOut(() => useSession.setState({ user: null }));

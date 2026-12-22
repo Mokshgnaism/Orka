@@ -19,13 +19,14 @@ export const ANN = { user: { username: 'ann', email: 'ann@orka.test', taskEmails
 /** Stands in for Orka's services, so that these tests need none. Returns what was sent to it. */
 export async function fakeOrka(page: Page, answers: Answers = {}): Promise<{ path: string; body: any }[]> {
   const sent: { path: string; body: any }[] = [];
-  const all: Answers = { '/api/auth/session': ANN, '/api/health': { services: ['DefinitionManager', 'RunManager', 'Automata', 'ScriptExecutor', 'NotificationManager'].map((name) => ({ name, running: true, lastSeen: new Date().toISOString() })) }, '/api/run/tasks': {}, '/api/users': { usernames: [] }, '/api/users/unknown': { usernames: [] }, '/api/run/workflows': {}, '/api/notifications': { unread: 0, notifications: [] }, '/api/definition/workflowdefinitions': {}, ...answers };
+  const all: Answers = { '/api/auth/session': ANN, '/api/health': { services: ['DefinitionManager', 'RunManager', 'Automata', 'ScriptExecutor', 'NotificationManager'].map((name) => ({ name, running: true, lastSeen: new Date().toISOString() })) }, '/api/run/tasks': {}, '/api/drafts': { drafts: [] }, '/api/users': { usernames: [] }, '/api/users/unknown': { usernames: [] }, '/api/run/workflows': {}, '/api/notifications': { unread: 0, notifications: [] }, '/api/definition/workflowdefinitions': {}, ...answers };
   await page.routeWebSocket('**/ws/notifications', () => {});
   await page.route(/\/(api|create)\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = route.request().postDataJSON();
     // Listing definitions is a POST too, but changes nothing.
     if (route.request().method() !== 'GET' && !path.endsWith('/workflowdefinitions')) sent.push({ path, body });
+    if (/^\/api\/drafts\/[0-9a-f-]{36}$/.test(path) && !(path in all)) { await route.fulfill({ json: {} }); return; }
     const answer = all[path];
     if (answer === undefined) throw new Error(`The test has no answer for ${path}`);
     await route.fulfill({ json: typeof answer === 'function' ? answer(body) : answer });

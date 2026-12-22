@@ -16,7 +16,7 @@ export function RunButtons({ problems }: { problems: Problem[] }) {
     try {
       const definition = await publish(doc);
       // Publishing again makes the next version.
-      useStore.setState((s) => ({ doc: { ...s.doc, version: doc.version + 1 } }));
+      useStore.getState().published(doc.version);
       if (what === 'try') {
         const me = useSession.getState().user!.username;
         navigate(`/runs/${await startRun(definition, Object.fromEntries(doc.tasks.map((t) => [t.name, [me]])))}`);

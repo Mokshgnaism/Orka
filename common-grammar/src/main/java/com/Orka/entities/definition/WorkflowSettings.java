@@ -24,6 +24,9 @@ public class WorkflowSettings {
     private String name;
     /** Nobody can start a paused workflow, and neither does its schedule. Runs that are going go on. */
     private boolean paused;
+    /** Put away: paused, and only listed when asked for. Nothing is deleted. */
+    @Column(nullable = false, columnDefinition = "boolean not null default false")
+    private boolean archived;
     /** Five fields as in crontab; null when there is no schedule. */
     private String cron;
     private String zone;

@@ -82,6 +82,16 @@ public class RestRunController {
         return answer(runManagerClient.retry(action(id)));
     }
 
+    public record Assignees(java.util.List<String> assignees) {
+    }
+
+    /** Gives a task to these people and nobody else. */
+    @PutMapping("/api/run/task/{id}/assignees")
+    public ResponseEntity<ProtoHttpResponse> assign(@PathVariable String id, @RequestBody Assignees body) {
+        return answer(runManagerClient.assign(AssignTaskRequest.newBuilder().setId(id).setUsername(currentUser().getUsername())
+                .addAllAssignees(body.assignees() == null ? java.util.List.of() : body.assignees()).build()));
+    }
+
     /** What the scripts of a task printed, also while they run. */
     @GetMapping("/api/run/task/{id}/logs")
     public ResponseEntity<TaskRunLogs> logs(@PathVariable String id) {

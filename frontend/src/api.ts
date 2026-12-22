@@ -64,18 +64,25 @@ export const unknownUsers = async (names: string[]): Promise<string[]> => (names
 // ---- workflows ----
 export interface Definition {
   id: string; name: string; description: string; version: number; createdBy: string; createdAt: string; openable: boolean; tasks: string[];
-  paused: boolean; cron: string; zone: string; nextRunAt: string; scheduleProblem: string; manageable: boolean; startable: boolean;
+  paused: boolean; cron: string; zone: string; nextRunAt: string; scheduleProblem: string; manageable: boolean; startable: boolean; archived: boolean;
 }
 const definitionOf = (d: any): Definition => ({ id: d.id, name: d.name ?? '', version: d.version ?? 0, createdBy: d.createdBy ?? '', createdAt: d.createdAt ?? '', openable: d.openable ?? false, tasks: d.taskNames ?? [],
-  description: d.description ?? '', paused: d.paused ?? false, cron: d.cron ?? '', zone: d.zone ?? '', nextRunAt: d.nextRunAt ?? '', scheduleProblem: d.scheduleProblem ?? '', manageable: d.manageable ?? false, startable: d.startable ?? false });
+  description: d.description ?? '', paused: d.paused ?? false, cron: d.cron ?? '', zone: d.zone ?? '', nextRunAt: d.nextRunAt ?? '', scheduleProblem: d.scheduleProblem ?? '', manageable: d.manageable ?? false, startable: d.startable ?? false, archived: d.archived ?? false });
 export const definitions = async (): Promise<Definition[]> => ((await shared('/api/definition/workflowdefinitions', {})).workflowDefinitions ?? []).map(definitionOf);
 /** Pause and schedule. They belong to all versions of the workflow. */
-export const saveWorkflowSettings = async (id: string, settings: { paused?: boolean; cron?: string; zone?: string }): Promise<Definition> => definitionOf(await call(`/api/definition/workflowdefinitions/${id}/settings`, settings));
+export const saveWorkflowSettings = async (id: string, settings: { paused?: boolean; archived?: boolean; cron?: string; zone?: string }): Promise<Definition> => definitionOf(await call(`/api/definition/workflowdefinitions/${id}/settings`, settings));
 /** The definition as it was submitted. */
 export const definitionSource = async (id: string): Promise<string> => (await call(`/api/definition/workflowdefinitions/${id}`)).source ?? '';
 export async function publish(doc: Doc): Promise<string> {
   return (await call('/create/workflowDefinition', toSource(doc))).workflowDefinitionId;
 }
+
+// ---- drafts ----
+export interface DraftItem { id: string; name: string; updatedAt: string }
+export const drafts = async (): Promise<DraftItem[]> => (await call('/api/drafts')).drafts ?? [];
+export const draft = async (id: string): Promise<Doc> => JSON.parse((await call(`/api/drafts/${id}`)).document) as Doc;
+export const saveDraft = (id: string, doc: Doc) => call(`/api/drafts/${id}`, { name: doc.name, document: JSON.stringify(doc) }, 'PUT');
+export const deleteDraft = (id: string) => call(`/api/drafts/${id}`, undefined, 'DELETE');
 
 // ---- runs ----
 export type RunStatus = 'CREATED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
@@ -89,12 +96,12 @@ export const isOver = (status: string) => status === 'COMPLETED' || status === '
 
 export interface Task {
   id: string; name: string; state: string; kind: string; status: string; retries: number; startedAt: string; completedAt: string;
-  run: string; workflow: string; runStatus: string; waitingForYou: boolean; waitingSince: string; retryable: boolean; dueAt: string;
+  run: string; workflow: string; runStatus: string; waitingForYou: boolean; waitingSince: string; retryable: boolean; dueAt: string; assignees: string[]; assignable: boolean;
 }
 const taskOf = (t: any): Task => ({
   id: t.id, name: t.taskDefinitionName ?? '', state: t.currentStateDefinitionName ?? '', kind: t.currentInternalState ?? '', status: t.status ?? '', retries: t.retryCount ?? 0,
   startedAt: t.startedAt ?? '', completedAt: t.completedAt ?? '', run: t.workflowRunId ?? '', workflow: t.workflowDefinitionName ?? '', runStatus: t.workflowRunStatus ?? '',
-  waitingForYou: t.waitingForYou ?? false, waitingSince: t.waitingSince ?? '', retryable: t.retryable ?? false, dueAt: t.dueAt ?? '',
+  waitingForYou: t.waitingForYou ?? false, waitingSince: t.waitingSince ?? '', retryable: t.retryable ?? false, dueAt: t.dueAt ?? '', assignees: t.assignees ?? [], assignable: t.assignable ?? false,
 });
 /** A task with the state it is in: what is asked, what it was given and what came out. */
 export interface TaskDetail extends Task { schema: string; input: Record<string, Json>; output: Record<string, Json> }
@@ -104,7 +111,7 @@ const detailOf = (r: any): TaskDetail => ({ ...taskOf(r.taskRun ?? {}), schema: 
 const newest = <T extends { startedAt: string }>(items: T[]) => items.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
 export const runs = async (): Promise<Run[]> => newest(((await shared('/api/run/workflows')).workflowRuns ?? []).map(runOf));
 /** One line in the history of a run. */
-export interface RunEvent { kind: 'STARTED' | 'ENTERED' | 'ANSWERED' | 'SCRIPT_RETRIED' | 'SCRIPT_FINISHED' | 'SCRIPT_FAILED' | 'TIMED_OUT' | 'TASK_RETRIED' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED'; at: string; task: string; state: string; actor: string; message: string }
+export interface RunEvent { kind: 'STARTED' | 'ENTERED' | 'ANSWERED' | 'SCRIPT_RETRIED' | 'SCRIPT_FINISHED' | 'SCRIPT_FAILED' | 'TIMED_OUT' | 'TASK_RETRIED' | 'ASSIGNED' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED'; at: string; task: string; state: string; actor: string; message: string }
 const eventOf = (e: any): RunEvent => ({ kind: e.kind, at: e.at ?? '', task: e.taskName ?? '', state: e.stateName ?? '', actor: e.actor ?? '', message: e.message ?? '' });
 export interface RunDetail { run: Run; tasks: TaskDetail[]; events: RunEvent[] }
 export async function run(id: string): Promise<RunDetail> {
@@ -123,6 +130,9 @@ export async function startRun(definition: string, people: Record<string, string
 export const cancelRun = (id: string) => call(`/api/run/workflow/${id}/cancel`, {});
 /** Does the state a task halted in again. */
 export const retryTask = (id: string) => call(`/api/run/task/${id}/retry`, {});
+
+/** Gives the task to these people and nobody else. */
+export const assignTask = (id: string, assignees: string[]) => call(`/api/run/task/${id}/assignees`, { assignees }, 'PUT');
 
 /** One try of a script, with what it printed so far. */
 export interface Attempt { state: string; number: number; running: boolean; startedAt: string; completedAt: string; exitCode: number; stdout: string; stderr: string; error: string }

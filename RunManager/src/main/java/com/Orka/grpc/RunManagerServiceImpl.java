@@ -79,6 +79,11 @@ public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
     }
 
     @Override
+    public void assignTaskRun(AssignTaskRequest request, StreamObserver<RunActionResponse> observer) {
+        answer(observer, () -> runControlService.assign(request));
+    }
+
+    @Override
     public void getTaskRunLogs(RunActionRequest request, StreamObserver<TaskRunLogs> observer) {
         answer(observer, () -> runControlService.logs(request));
     }

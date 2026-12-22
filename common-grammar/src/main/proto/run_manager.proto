@@ -26,5 +26,7 @@ service RunManager{
   rpc cancelWorkflowRun(RunActionRequest) returns (RunActionResponse);
   // does the state a task halted in again, and lets a failed run go on
   rpc retryTaskRun(RunActionRequest) returns (RunActionResponse);
+  // replaces the people a task was given to
+  rpc assignTaskRun(AssignTaskRequest) returns (RunActionResponse);
   rpc getTaskRunLogs(RunActionRequest) returns (TaskRunLogs);
 }

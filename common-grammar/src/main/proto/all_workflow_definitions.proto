@@ -32,6 +32,8 @@ message WorkflowDefinitionDTO{
   // the asking user may pause and schedule it
   bool manageable=20;
   bool startable=21;
+  // put away: paused, and not listed unless asked for
+  bool archived=22;
 }
 message GetAllWorkflowDefinitionsResponse{
   repeated WorkflowDefinitionDTO workflowDefinitions = 1;
@@ -53,6 +55,7 @@ message UpdateWorkflowSettingsRequest{
   // empty to remove the schedule
   optional string cron=4;
   string zone=5;
+  optional bool archived=6;
 }
 message GetAllWorkflowDefinitionsRequest{
   string username=1;

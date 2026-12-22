@@ -3,8 +3,11 @@ import { connect, connectProblem, defaultCheck, needsJoin, nodeType, remove } fr
 import { propertiesOf } from './model/schema';
 import { emptyDoc, type Doc, type Json, type WireKind } from './model/types';
 import { approvalExample } from './examples';
+import { deleteDraft, saveDraft } from './api';
 
-const DRAFT = 'orka.draft.v1';
+/** The draft being worked on is also kept in the browser, for when Orka cannot be reached. */
+const DRAFT = 'orka.draft.v2';
+const OLD_DRAFT = 'orka.draft.v1';
 const THEME = 'orka.theme';
 
 /** The question asked after drawing a wire: what does it check, and does it combine with the one already there? */
@@ -12,6 +15,9 @@ export interface WireMenu { from: string; to: string; x: number; y: number; step
 
 interface Store {
   doc: Doc;
+  /** Where the document is saved. Opening something else begins another draft, and this one stays. */
+  draft: string;
+  saved: 'saved' | 'saving' | 'here';
   past: Doc[]; future: Doc[];
   selection: string[];
   /** The kind every new wire gets, or 'ask'. */
@@ -25,7 +31,11 @@ interface Store {
   drag(change: (doc: Doc) => Doc): void;
   dragStop(): void;
   undo(): void; redo(): void;
-  load(doc: Doc): void;
+  load(doc: Doc, draft?: string): void;
+  /** Published: what is in the workflow needs no draft any more. */
+  published(version: number): void;
+  /** Nothing of this person stays behind in the browser. */
+  forget(): void;
   select(ids: string[]): void;
   removeSelected(ids?: string[]): void;
   setWireMode(mode: WireKind | 'ask'): void;
@@ -66,7 +76,7 @@ export const useStore = create<Store>()((set, get) => {
   };
 
   return {
-    doc: readDraft(), past: [], future: [], selection: [], wireMode: 'ask', menu: null, notice: null,
+    ...readDraft(), saved: 'saved', past: [], future: [], selection: [], wireMode: 'ask', menu: null, notice: null,
     theme: localStorage.getItem(THEME) === 'dark' ? 'dark' : 'light',
 
     edit: (fn, key) => change(fn(get().doc), key),
@@ -90,7 +100,30 @@ export const useStore = create<Store>()((set, get) => {
       lastEdit = { key: '', at: 0 };
       set({ doc: future[0], past: [...past, doc], future: future.slice(1), menu: null });
     },
-    load: (doc) => { change(doc); set({ selection: [], menu: null }); },
+    load: (doc, draft) => {
+      flush();
+      lastEdit = { key: '', at: 0 };
+      set({ doc, draft: draft ?? crypto.randomUUID(), past: [], future: [], selection: [], menu: null, saved: 'saved' });
+      keepHere();
+    },
+    published: (version) => {
+      clearTimeout(timer);
+      unsaved = null;
+      const { draft, doc } = get();
+      sending = sending.then(() => deleteDraft(draft)).catch(() => {});
+      set({ doc: { ...doc, version: version + 1 }, draft: crypto.randomUUID(), saved: 'saved' });
+      clearTimeout(timer);
+      unsaved = null;
+      keepHere();
+    },
+    forget: () => {
+      clearTimeout(timer);
+      unsaved = null;
+      localStorage.removeItem(DRAFT);
+      set({ doc: approvalExample(), draft: crypto.randomUUID(), past: [], future: [], selection: [], saved: 'saved' });
+      clearTimeout(timer);
+      unsaved = null;
+    },
     select: (selection) => set({ selection }),
     removeSelected: (ids) => {
       change(remove(get().doc, ids ?? get().selection));
@@ -130,16 +163,40 @@ export function firstValue(type?: string, choices?: Json[]): Json {
   return type === 'boolean' ? true : type === 'number' || type === 'integer' ? 0 : '';
 }
 
-function readDraft(): Doc {
+function readDraft(): { doc: Doc; draft: string } {
   try {
-    const saved = JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as Doc | null;
-    if (saved) return { ...emptyDoc(), ...saved };
+    const saved = JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as { doc: Doc; draft: string } | null;
+    if (saved) return { doc: { ...emptyDoc(), ...saved.doc }, draft: saved.draft };
+    const old = JSON.parse(localStorage.getItem(OLD_DRAFT) ?? 'null') as Doc | null;
+    if (old) return { doc: { ...emptyDoc(), ...old }, draft: crypto.randomUUID() };
   } catch { /* an unreadable draft is replaced by the example */ }
-  return approvalExample();
+  return { doc: approvalExample(), draft: crypto.randomUUID() };
 }
+
+// ---- saving ----
 let timer: ReturnType<typeof setTimeout>;
-useStore.subscribe((state, before) => {
-  if (state.doc === before.doc) return;
+let unsaved: { draft: string; doc: Doc } | null = null;
+let sending: Promise<unknown> = Promise.resolve();
+function keepHere(): void {
+  const { doc, draft } = useStore.getState();
+  try { localStorage.setItem(DRAFT, JSON.stringify({ doc, draft })); } catch { /* full or not allowed; Orka has it */ }
+}
+/** Sends what is not saved yet. */
+function flush(): void {
   clearTimeout(timer);
-  timer = setTimeout(() => localStorage.setItem(DRAFT, JSON.stringify(useStore.getState().doc)), 300);
+  if (!unsaved) return;
+  const { draft, doc } = unsaved;
+  unsaved = null;
+  useStore.setState({ saved: 'saving' });
+  const still = () => useStore.getState().draft === draft && !unsaved;
+  // One after the other: an older version must not arrive last.
+  sending = sending.then(() => saveDraft(draft, doc)).then(() => { if (still()) useStore.setState({ saved: 'saved' }); }, () => { if (still()) useStore.setState({ saved: 'here' }); });
+}
+useStore.subscribe((state, before) => {
+  // Another draft was opened: that is no change to it.
+  if (state.doc === before.doc || state.draft !== before.draft) return;
+  unsaved = { draft: state.draft, doc: state.doc };
+  clearTimeout(timer);
+  timer = setTimeout(() => { keepHere(); flush(); }, 600);
 });
+if (typeof window !== 'undefined') window.addEventListener('pagehide', () => { if (unsaved) { keepHere(); flush(); } });

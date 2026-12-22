@@ -151,6 +151,10 @@ public class DefinitionManagerService {
         if (request.hasPaused()) {
             entry.setPaused(request.getPaused());
         }
+        if (request.hasArchived()) {
+            entry.setArchived(request.getArchived());
+            entry.setPaused(request.getArchived());
+        }
         try {
             // Counted from now, also after a pause: what was missed on purpose is not made up for.
             entry.setNextRunAt(entry.getCron() == null ? null : CronSchedule.next(entry.getCron(), entry.getZone(), Instant.now()));
@@ -188,7 +192,7 @@ public class DefinitionManagerService {
         }
         builder.setDescription(Objects.toString(workflowDefinition.getDescription(), ""));
         settings.findByCreatorNameAndName(workflowDefinition.getCreatorName(), workflowDefinition.getName()).ifPresent(entry -> builder
-                .setPaused(entry.isPaused())
+                .setPaused(entry.isPaused()).setArchived(entry.isArchived())
                 .setCron(Objects.toString(entry.getCron(), "")).setZone(Objects.toString(entry.getZone(), ""))
                 .setNextRunAt(entry.isPaused() ? "" : Objects.toString(entry.getNextRunAt(), ""))
                 .setScheduleProblem(Objects.toString(entry.getProblem(), "")));

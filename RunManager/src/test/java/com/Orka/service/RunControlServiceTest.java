@@ -33,7 +33,8 @@ class RunControlServiceTest {
     private final TaskRunRepository tasks = mock(TaskRunRepository.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
     private final TaskRunEventPublisher publisher = mock(TaskRunEventPublisher.class);
-    private final RunControlService service = new RunControlService(runs, tasks, mock(ScriptExecutionRepository.class), mock(RunEventRepository.class), authorization, publisher);
+    private final com.Orka.repository.UserRepository users = mock(com.Orka.repository.UserRepository.class);
+    private final RunControlService service = new RunControlService(runs, tasks, mock(ScriptExecutionRepository.class), mock(RunEventRepository.class), authorization, publisher, users);
 
     private final WorkflowRun run = new WorkflowRun();
     private final TaskRun task = new TaskRun();
@@ -124,5 +125,25 @@ class RunControlServiceTest {
         assertThat(service.cancel(by(run.getId())).getHttpResponse().getStatusCode()).isEqualTo(403);
         assertThat(service.retry(by(task.getId())).getHttpResponse().getStatusCode()).isEqualTo(403);
         assertThat(run.getStatus()).isEqualTo(WorkflowRunStatus.FAILED);
+    }
+
+    @Test
+    void aTaskGoesToOtherPeopleWhoAreThenTold() {
+        when(users.findByUsername(argThat(name -> name != null && !name.equals("nobody")))).thenReturn(Optional.of(new com.Orka.user.User()));
+        run.setStatus(WorkflowRunStatus.RUNNING);
+        state.setAnsweredAt(null);
+        state.getStateDefinition().setInternalState(ORKA_INTERNAL_STATE.WAITING_FOR_INPUT);
+        var viewer = new com.Orka.entities.authorization.TaskRunAuthorization(null, task, "vera", com.Orka.ENUM.AuthEnums.TASK_RUN_AUTH_ROLE.VIEWER);
+        var before = new com.Orka.entities.authorization.TaskRunAuthorization(null, task, "bob", com.Orka.ENUM.AuthEnums.TASK_RUN_AUTH_ROLE.ASSIGNEE);
+        task.setAuthorizations(new java.util.ArrayList<>(List.of(viewer, before)));
+        var request = com.Orka.apiContract.generated.AssignTaskRequest.newBuilder().setId(task.getId().toString()).setUsername("ann");
+
+        assertThat(service.assign(request.clone().addAssignees("nobody").build()).getHttpResponse().getStatusCode()).isEqualTo(400);
+        assertThat(RunControlService.assignees(task)).containsExactly("bob");
+
+        assertThat(service.assign(request.addAssignees("carl").addAssignees("carl").build()).getHttpResponse().getStatusCode()).isEqualTo(200);
+        assertThat(RunControlService.assignees(task)).containsExactly("carl");
+        assertThat(task.getAuthorizations()).contains(viewer);
+        verify(publisher).publishStateActivated(state.getId());
     }
 }

@@ -1,7 +1,7 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { CalendarClock, CircleStop, Play, RotateCw, SquarePen } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { cancelRun, definitionSource, definitions, isOver, retryTask, run as loadRun, runs as loadRuns, tasks as loadTasks, type Definition, type Run, type RunDetail, type RunEvent, type Task, type TaskDetail } from '../api';
+import { Archive as ArchiveIcon, ArchiveRestore, CalendarClock, CircleStop, Play, RotateCw, SquarePen } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { assignTask, cancelRun, definitionSource, definitions, isOver, retryTask, run as loadRun, runs as loadRuns, saveWorkflowSettings, tasks as loadTasks, type Definition, type Run, type RunDetail, type RunEvent, type Task, type TaskDetail } from '../api';
 import { useLive } from '../live';
 import { openSource } from '../model/source';
 import { kindOf } from '../model/types';
@@ -13,6 +13,7 @@ import { Answer } from '../ui/Answer';
 import { Canvas } from '../ui/Canvas';
 import { Grid, Legend, RunBars } from '../ui/Grid';
 import { Logs } from '../ui/Logs';
+import { PeopleInput, splitNames } from '../ui/People';
 import { Choices, Due, Empty, Loading, Page, Tabs, Time, Values, duration, moment } from '../ui/page';
 import { Badge, Square, runStatus, runWord, taskStatus, taskWord } from '../ui/status';
 import { Timeline } from '../ui/Timeline';
@@ -39,7 +40,7 @@ export function WorkflowPage({ definition, run }: { definition?: string; run?: s
     if (known || !detail.data) return known;
     // Someone may see a run without seeing the workflow itself.
     const r = detail.data.run;
-    const only: Definition = { id: r.definition, name: r.name, description: '', version: r.version, createdBy: '', createdAt: '', openable: false, tasks: detail.data.tasks.map((t) => t.name), paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: false, startable: false };
+    const only: Definition = { id: r.definition, name: r.name, description: '', version: r.version, createdBy: '', createdAt: '', openable: false, tasks: detail.data.tasks.map((t) => t.name), paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: false, startable: false, archived: false };
     return { key: r.definition, name: r.name, createdBy: '', latest: only, versions: [only] };
   }, [all.data, detail.data, shown]);
   const source = useLive(async () => (shown ? await definitionSource(shown).catch(() => '') : undefined), shown ?? '', 3_600_000).data;
@@ -76,7 +77,7 @@ export function WorkflowPage({ definition, run }: { definition?: string; run?: s
         </section>
         {picked && detail.data ? <TaskPanel key={picked.id} task={picked} detail={detail.data} reload={reload} />
           : detail.data ? <RunPanel key={detail.data.run.id} detail={detail.data} link={link} reload={reload} />
-            : <WorkflowPanel workflow={workflow} runs={runs} tasks={tasks} names={names} source={source} />}
+            : <WorkflowPanel workflow={workflow} runs={runs} tasks={tasks} names={names} source={source} reload={reload} />}
       </div>
     </main>
   );
@@ -129,7 +130,7 @@ function Picture({ doc, loaded, detail, picked, onPick }: { doc: ReturnType<type
 const Side = ({ label, children }: { label: string; children: ReactNode }) => <aside aria-label={label} className="flex min-w-0 flex-1 flex-col bg-surface lg:overflow-y-auto">{children}</aside>;
 
 // ---- the workflow ----
-function WorkflowPanel({ workflow, runs, tasks, names, source }: { workflow: Workflow; runs: Run[]; tasks: Map<string, Map<string, Task>>; names: string[]; source?: string }) {
+function WorkflowPanel({ workflow, runs, tasks, names, source, reload }: { reload: () => void; workflow: Workflow; runs: Run[]; tasks: Map<string, Map<string, Task>>; names: string[]; source?: string }) {
   const [tab, setTab] = useParam('tab');
   const d = workflow.latest;
   const ended = runs.filter((r) => isOver(r.status));
@@ -156,11 +157,22 @@ function WorkflowPanel({ workflow, runs, tasks, names, source }: { workflow: Wor
           </section>
         </div>
       )}
+      {tab === '' && d.manageable && <div className="mt-auto border-t border-line p-5"><Archive definition={d} reload={reload} /></div>}
       {tab === 'runs' && <div className="overflow-x-auto"><table className="table"><thead><tr><th>Run</th><th>Status</th><th>Took</th><th>Started by</th></tr></thead><tbody>{runs.slice(0, 200).map((r) => <tr key={r.id}><td><Link to={`/runs/${r.id}`} className="link font-medium">{moment(r.startedAt)}</Link></td><td><Badge status={runStatus(r)}>{runWord(r)}</Badge></td><td>{duration(r.startedAt, r.completedAt)}</td><td>{r.scheduled ? 'Schedule' : r.startedBy}</td></tr>)}</tbody></table>{runs.length === 0 && <p className="p-5 text-muted">No runs yet.</p>}</div>}
       {tab === 'tasks' && <ul className="divide-y divide-line">{names.map((name) => <li key={name} className="flex flex-wrap items-center gap-3 px-5 py-3"><span className="min-w-32 flex-1 font-medium">{name}</span><span className="flex gap-1">{latest(name).map((t) => <Link key={t.id} to={`/runs/${t.run}?${new URLSearchParams({ task: name })}`} aria-label={`${taskWord(t)}, ${moment(t.startedAt)}`} title={taskWord(t)}><Square status={taskStatus(t)} /></Link>)}</span></li>)}</ul>}
       {tab === 'versions' && <ul className="divide-y divide-line">{workflow.versions.map((v) => <li key={v.id} className="flex items-center gap-3 px-5 py-3"><span className="flex-1"><span className="font-medium">Version {v.version || 1}</span>{v === d && <span className="ml-2 text-muted">newest, the one that starts</span>}<span className="block text-muted">{v.createdAt ? <>Published <Time at={v.createdAt} /></> : 'Published before Orka kept dates'}, {runs.filter((r) => r.definition === v.id).length} runs</span></span><button type="button" className="btn btn-line" disabled={!v.openable} onClick={() => void openInBuilder({ ...v, version: d.version })}><SquarePen size={15} />Open</button></li>)}</ul>}
       {tab === 'code' && <pre tabIndex={0} aria-label="Definition" className="m-4 overflow-auto rounded-md bg-[#0d1520] p-3 font-mono text-[13px] leading-relaxed text-[#dbe5ee]">{pretty(source)}</pre>}
     </Side>
+  );
+}
+function Archive({ definition: d, reload }: { definition: Definition; reload: () => void }) {
+  const [message, setMessage] = useState<string | null>(null);
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="min-w-48 flex-1 text-muted">{d.archived ? 'This workflow is archived. It is paused and not in the list.' : 'No longer needed? Archiving pauses it and takes it off the list. Nothing is deleted.'}</p>
+      <button type="button" className="btn btn-line" onClick={() => void saveWorkflowSettings(d.id, { archived: !d.archived }).then(reload, (e: Error) => setMessage(e.message))}>{d.archived ? <ArchiveRestore size={15} /> : <ArchiveIcon size={15} />}{d.archived ? 'Bring back' : 'Archive'}</button>
+      {message && <p role="alert" className="basis-full font-medium">{message}</p>}
+    </div>
   );
 }
 function pretty(source?: string): string {
@@ -212,7 +224,22 @@ function TaskCard({ task: t, to, reload }: { task: TaskDetail; to: string; reloa
       {t.waitingForYou && <div className="mt-3"><Answer key={t.waitingSince} taskRun={t.id} schema={t.schema} given={t.input} onSent={reload} /></div>}
       {Object.keys(t.output).length > 0 && <div className="mt-2 border-t border-line pt-2"><Values values={Object.entries(t.output)} /></div>}
       <RetryButton task={t} reload={reload} />
+      {t.assignable && !['COMPLETED', 'CANCELLED'].includes(t.status) && <Assignees task={t} reload={reload} />}
     </section>
+  );
+}
+/** Who the task was given to, for those who may change it. */
+function Assignees({ task: t, reload }: { task: TaskDetail; reload: () => void }) {
+  const [text, setText] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const save = (e: FormEvent) => { e.preventDefault(); void assignTask(t.id, splitNames(text ?? '')).then(() => { setText(null); setMessage(null); reload(); }, (error: Error) => setMessage(error.message)); };
+  if (text === null) return <p className="mt-2 flex items-center gap-2 text-[13px] text-muted">{t.assignees.length ? `Given to ${t.assignees.join(', ')}` : 'Given to nobody in particular'}<button type="button" className="link" onClick={() => setText(t.assignees.length ? `${t.assignees.join(', ')}, ` : '')}>Change</button></p>;
+  return (
+    <form onSubmit={save} className="mt-3 space-y-2">
+      <PeopleInput label="Who does this task" value={text} onChange={setText} />
+      {message && <p role="alert" className="font-medium">{message.charAt(0).toUpperCase() + message.slice(1)}</p>}
+      <div className="flex gap-2"><button type="submit" className="btn btn-ink py-1!">Save</button><button type="button" className="btn py-1!" onClick={() => { setText(null); setMessage(null); }}>Cancel</button></div>
+    </form>
   );
 }
 function RetryButton({ task: t, reload }: { task: TaskDetail; reload: () => void }) {
@@ -223,7 +250,7 @@ function RetryButton({ task: t, reload }: { task: TaskDetail; reload: () => void
 
 const EVENTS: Record<RunEvent['kind'], (e: RunEvent) => string> = {
   STARTED: () => 'Run started', ENTERED: (e) => `Entered “${e.state}”`, ANSWERED: (e) => `Answered “${e.state}”`, SCRIPT_RETRIED: (e) => `Script of “${e.state}” tried again`,
-  SCRIPT_FINISHED: (e) => `Script of “${e.state}” finished`, SCRIPT_FAILED: (e) => `Script of “${e.state}” failed`, TIMED_OUT: (e) => `Nobody answered “${e.state}” in time`, TASK_RETRIED: (e) => `“${e.state}” done again`,
+  SCRIPT_FINISHED: (e) => `Script of “${e.state}” finished`, SCRIPT_FAILED: (e) => `Script of “${e.state}” failed`, TIMED_OUT: (e) => `Nobody answered “${e.state}” in time`, ASSIGNED: () => 'Given to other people', TASK_RETRIED: (e) => `“${e.state}” done again`,
   COMPLETED: () => 'Run completed', FAILED: () => 'Run failed', STOPPED: () => 'Run stopped', CANCELLED: () => 'Run cancelled',
 };
 function Events({ events }: { events: RunEvent[] }) {

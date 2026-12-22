@@ -56,7 +56,7 @@ public class TaskRun {
     @OneToMany(mappedBy = "taskRun",cascade = CascadeType.ALL)
     private List<StateRun> stateRuns;
 
-    @OneToMany(mappedBy = "taskRun",cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "taskRun",cascade = CascadeType.ALL, orphanRemoval = true)
     private List<TaskRunAuthorization>authorizations;
 
 }

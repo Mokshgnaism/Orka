@@ -7,7 +7,10 @@ import { absolute } from '../model/graph';
 import { autoLayout } from '../model/layout';
 import { emptyDoc, kindOf, type Doc, type Kind, type WireKind } from '../model/types';
 import { validate, type Problem } from '../model/validate';
+import { draft, drafts } from '../api';
+import { useLive } from '../live';
 import { useStore } from '../store';
+import { Time } from './page';
 import { addFromToolbox, type Tool } from './add';
 import { Canvas, fit } from './Canvas';
 import { KINDS, NO_ANSWER, WIRES } from './looks';
@@ -60,25 +63,35 @@ function Editor() {
 }
 
 function TopBar({ problems, onJson, onOpen, onTidy }: { problems: Problem[]; onJson: () => void; onOpen: (doc: Doc) => void; onTidy: () => void }) {
-  const { doc, past, future, undo, redo, edit } = useStore();
+  const { doc, past, future, saved, undo, redo, edit } = useStore();
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-3">
       <input aria-label="Workflow name" className="min-w-0 max-w-72 flex-1 rounded-md px-2 py-1 text-base font-semibold hover:bg-sunken" value={doc.name} onChange={(e) => edit((d) => ({ ...d, name: e.target.value }), 'name')} />
       <button type="button" className="btn p-2" aria-label="Undo" title="Undo" disabled={past.length === 0} onClick={undo}><Undo2 size={17} /></button>
       <button type="button" className="btn p-2" aria-label="Redo" title="Redo" disabled={future.length === 0} onClick={redo}><Redo2 size={17} /></button>
-      <span className="hidden text-sm text-muted xl:inline">Draft saved here</span>
+      <span role="status" className="hidden text-sm text-muted xl:inline">{{ saved: '', saving: 'Saving', here: 'Saved in this browser only' }[saved] || (past.length > 0 ? 'Draft saved' : '')}</span>
       <span className="ml-auto" />
       <Problems problems={problems} />
       <Dropdown label={<><FolderOpen size={16} />Open</>}>
         {(close) => ([['Blank workflow', emptyDoc], ['Example: purchase approval', approvalExample], ['Example: two ways to go ahead', gatesExample], ['Example: draft and review', reviewExample]] as const).map(([name, make]) => (
           <button key={name} type="button" className="btn w-full justify-start! whitespace-nowrap" onClick={() => { onOpen(make()); close(); }}>{name}</button>
-        ))}
+        )).concat(<DraftList key="drafts" onOpen={() => close()} />)}
       </Dropdown>
       <button type="button" className="btn" onClick={onTidy}><WandSparkles size={16} />Tidy up</button>
       <button type="button" className="btn" onClick={onJson}><Braces size={16} />JSON</button>
       <RunButtons problems={problems} />
     </header>
   );
+}
+
+function DraftList({ onOpen }: { onOpen: () => void }) {
+  const { data } = useLive(drafts);
+  const flow = useReactFlow();
+  const current = useStore((s) => s.draft);
+  const others = data?.filter((d) => d.id !== current).slice(0, 8) ?? [];
+  if (others.length === 0) return null;
+  const open = (id: string) => void draft(id).then((doc) => { useStore.getState().load(doc, id); requestAnimationFrame(() => fit(flow)); onOpen(); }, (e: Error) => useStore.getState().notify(e.message));
+  return <div className="mt-1 border-t border-line pt-1"><p className="px-2.5 py-1 text-xs text-muted">Your drafts</p>{others.map((d) => <button key={d.id} type="button" className="btn w-full justify-start!" onClick={() => open(d.id)}><span className="max-w-60 truncate">{d.name || 'Unnamed'}</span><span className="ml-auto pl-3 text-xs font-normal text-muted"><Time at={d.updatedAt} /></span></button>)}</div>;
 }
 
 function Dropdown({ label, children }: { label: React.ReactNode; children: (close: () => void) => React.ReactNode }) {

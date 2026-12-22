@@ -24,7 +24,7 @@ describe('schedules', () => {
 });
 
 const at = (s: number) => new Date(1_000_000_000_000 + s * 1000).toISOString();
-const task = (change: Partial<TaskDetail>): TaskDetail => ({ id: 't', name: 'T', state: '', kind: '', status: 'RUNNING', retries: 0, startedAt: '', completedAt: '', run: 'r', workflow: 'w', runStatus: 'RUNNING', waitingForYou: false, waitingSince: '', retryable: false, dueAt: '', schema: '', input: {}, output: {}, ...change });
+const task = (change: Partial<TaskDetail>): TaskDetail => ({ id: 't', name: 'T', state: '', kind: '', status: 'RUNNING', retries: 0, startedAt: '', completedAt: '', run: 'r', workflow: 'w', runStatus: 'RUNNING', waitingForYou: false, waitingSince: '', retryable: false, dueAt: '', assignees: [], assignable: false, schema: '', input: {}, output: {}, ...change });
 const detail = (status: string, ended: number | null, tasks: TaskDetail[], events: [RunEvent['kind'], number, string?, string?][]): RunDetail => ({
   run: { id: 'r', name: 'w', definition: 'd', status: status as 'RUNNING', reason: '', startedBy: '', startedAt: at(0), completedAt: ended === null ? '' : at(ended), tasks: 1, scheduled: false, controllable: true, version: 1, variables: {} },
   tasks, events: events.map(([kind, when, name = '', state = '']) => ({ kind, at: at(when), task: name, state, actor: '', message: '' })),
@@ -49,7 +49,7 @@ describe('the timeline', () => {
 });
 
 test('versions are one workflow with the newest first, but not across people', () => {
-  const d = (id: string, name: string, createdBy: string, version: number, createdAt: string) => ({ id, name, createdBy, version, createdAt, description: '', openable: true, tasks: [], paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: true, startable: true });
+  const d = (id: string, name: string, createdBy: string, version: number, createdAt: string) => ({ id, name, createdBy, version, createdAt, description: '', openable: true, tasks: [], paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: true, startable: true, archived: false });
   const groups = groupVersions([d('a', 'W', 'ann', 1, at(1)), d('b', 'W', 'ann', 2, at(2)), d('c', 'W', 'bob', 1, at(3)), d('old', 'W', 'ann', 1, '')]);
   expect(groups.map((g) => g.versions.map((v) => v.id))).toEqual([['b', 'a', 'old'], ['c']]);
 });

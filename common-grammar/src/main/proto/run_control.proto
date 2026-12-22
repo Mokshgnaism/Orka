@@ -11,6 +11,12 @@ message RunActionRequest{
   string id=1;
   string username=2;
 }
+// gives a task to more people, or takes it from them
+message AssignTaskRequest{
+  string id=1;
+  string username=2;
+  repeated string assignees=3;
+}
 message RunActionResponse{
   ProtoHttpResponse httpResponse=1;
 }

@@ -15,7 +15,7 @@ import { Labelled } from './inputs';
 export async function openInBuilder(definition: Definition): Promise<void> {
   const doc = openSource(await definitionSource(definition.id));
   useStore.getState().load({ ...doc, version: definition.version + 1 });
-  useStore.getState().notify(`Opened “${definition.name}”. Undo brings back what you had before.`);
+  useStore.getState().notify(`Opened “${definition.name}”. Publish it to make the next version.`);
   navigate('/builder');
 }
 

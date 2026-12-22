@@ -176,6 +176,7 @@ public class TaskRunService {
         if (workflowRun != null && workflowRun.getId() != null
                 && authorizationService.can(username, Action.MANAGE_ACCESS, ResourceRef.workflowRun(workflowRun.getId()))) {
             builder.addAllAuthorizations(AuthorizationDtoMapper.taskRunGrants(taskRun));
+            builder.addAllAssignees(RunControlService.assignees(taskRun)).setAssignable(!RunControlService.isOver(workflowRun));
         }
 
         if(workflowRun != null && workflowRun.getWorkflowDefinition()!=null){

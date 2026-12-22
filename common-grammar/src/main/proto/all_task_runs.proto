@@ -34,6 +34,9 @@ message TaskRunDTO {
   bool retryable=20;
   // when the answer has to be there; empty when there is no limit
   string due_at=21;
+  // the people the task was given to in this run; empty unless the asking user may change them
+  repeated string assignees=22;
+  bool assignable=23;
 }
 
 message GetAllTaskRunsResponse {

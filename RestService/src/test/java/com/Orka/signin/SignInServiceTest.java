@@ -36,7 +36,7 @@ class SignInServiceTest {
         public Clock withZone(ZoneId zone) { return this; }
         public Instant instant() { return now; }
     };
-    private final SignInService service = new SignInService(codes, users, mailer, jwt, clock);
+    private final SignInService service = new SignInService(codes, users, mailer, jwt, clock, java.util.List.of());
     private final List<SignInCode> stored = new ArrayList<>();
 
     @BeforeEach
@@ -148,5 +148,16 @@ class SignInServiceTest {
             assertThatThrownBy(() -> service.sendCode(bad, "10.0.0.1")).hasMessageContaining("email address");
         }
         verifyNoInteractions(mailer);
+    }
+
+    @Test
+    void whereOnlySomeDomainsMaySignUpOthersAreToldSoAfterProvingTheirAddress() {
+        SignInService closed = new SignInService(codes, users, mailer, jwt, clock, List.of("Orka.test", ""));
+        when(users.findFirstByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
+        assertThat(closed.verify("new@orka.test", askForCode("new@orka.test")).ticket()).isNotBlank();
+        assertThatThrownBy(() -> closed.verify("new@evil-orka.test", askForCode("new@evil-orka.test"))).hasMessageContaining("orka.test");
+        // Whoever has an account already keeps it.
+        when(users.findFirstByEmailIgnoreCase("old@other.test")).thenReturn(Optional.of(User.builder().username("old").email("old@other.test").build()));
+        assertThat(closed.verify("old@other.test", askForCode("old@other.test")).user()).isNotNull();
     }
 }

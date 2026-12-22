@@ -18,6 +18,8 @@ spring:
       ddl-auto: update
 
   kafka:
+    listener:
+      concurrency: 4
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
 
     producer:
