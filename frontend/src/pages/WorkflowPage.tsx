@@ -9,7 +9,7 @@ import { statesOf, staysOf, stateKey } from '../model/timeline';
 import type { Problem } from '../model/validate';
 import { groupVersions, runsOf, tasksByRun, type Workflow } from '../model/workflows';
 import { Link, navigate, useParam } from '../router';
-import { Answer } from '../ui/Answer';
+import { Answer, given } from '../ui/Answer';
 import { Canvas } from '../ui/Canvas';
 import { Grid, Legend, RunBars } from '../ui/Grid';
 import { Logs } from '../ui/Logs';
@@ -228,6 +228,7 @@ function TaskCard({ task: t, to, reload }: { task: TaskDetail; to: string; reloa
     <section aria-label={t.name} className="rounded-lg border border-line p-3">
       <div className="flex items-start gap-2"><h2 className="min-w-0 flex-1 font-semibold break-words"><Link to={to} className="hover:text-accent">{t.name}</Link></h2><Badge status={taskStatus(t)}>{taskWord(t)}</Badge></div>
       {t.state && <p className="text-muted">At “{t.state}”{t.retries > 0 ? `, ${t.retries} ${t.retries === 1 ? 'retry' : 'retries'}` : ''}{t.dueAt && <span className="ml-3"><Due at={t.dueAt} /></span>}</p>}
+      {t.waitingSince && given(t).length > 0 && <div className="mt-3 border-y border-line py-3"><Values values={given(t)} /></div>}
       {t.waitingForYou && <div className="mt-3"><Answer key={t.waitingSince} taskRun={t.id} schema={t.schema} given={t.input} onSent={reload} /></div>}
       {Object.keys(t.output).length > 0 && <div className="mt-2 border-t border-line pt-2"><Values values={Object.entries(t.output)} /></div>}
       <RetryButton task={t} reload={reload} />
@@ -283,7 +284,7 @@ function TaskPanel({ task: t, detail, reload }: { task: TaskDetail; detail: RunD
       <Tabs label="Task" value={tab} onChange={setTab} options={[['', 'Data'], ['logs', 'Logs'], ['events', 'Events']]} />
       {tab === '' && (
         <div className="space-y-6 p-5">
-          {t.waitingForYou ? <Answer key={t.waitingSince} taskRun={t.id} schema={t.schema} given={t.input} onSent={reload} />
+          {t.waitingForYou ? <>{given(t).length > 0 && <Values values={given(t)} />}<Answer key={t.waitingSince} taskRun={t.id} schema={t.schema} given={t.input} onSent={reload} /></>
             : <section><h2 className="mb-2 font-semibold">{t.kind === 'WAITING_FOR_INPUT' ? 'Answer' : 'Input'}</h2>{inputs.length ? <Values values={inputs} /> : <p className="text-muted">{t.waitingSince ? 'Not answered yet.' : 'Nothing.'}</p>}</section>}
           {!t.waitingSince && <section><h2 className="mb-2 font-semibold">Output</h2>{outputs.length ? <Values values={outputs} /> : <p className="text-muted">Nothing.</p>}</section>}
           <p className="text-muted">These belong to {t.state ? `“${t.state}”, where the task is now` : 'the state the task is in'}.</p>

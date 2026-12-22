@@ -95,3 +95,20 @@ test('someone else is emailed, answers, and a run with nowhere to go stops and s
   await boss.getByRole('button', { name: 'Sign out' }).click();
   await expect(boss.getByRole('heading', { name: 'Sign in' })).toBeVisible();
 });
+
+test('in a loop everyone sees what the other wrote', async ({ page, request }) => {
+  await join(page, request, 'loop');
+  await page.getByRole('button', { name: /Draft and review/ }).click();
+  await page.getByRole('button', { name: 'Try it' }).click();
+  const run = page.getByRole('complementary', { name: 'Run' });
+  await run.getByLabel('Your text').fill('Helo');
+  await run.getByRole('button', { name: 'Send answer' }).click();
+  await expect(run.getByText('Helo')).toBeVisible({ timeout: 15_000 });
+  await run.getByLabel('Is it good?').selectOption('false');
+  await run.getByLabel(/What should change/).fill('Spell it right');
+  await run.getByRole('button', { name: 'Send answer' }).click();
+  await expect(run.getByText('Spell it right')).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: 'test-results/live-loop.png' });
+  // What was written before is still there to be changed.
+  await expect(run.getByLabel('Your text')).toHaveValue('Helo');
+});

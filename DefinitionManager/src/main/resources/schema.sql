@@ -29,3 +29,6 @@ CREATE INDEX IF NOT EXISTS atomic_condition_condition ON atomic_condition (condi
 CREATE INDEX IF NOT EXISTS input_binding_definition ON input_binding (input_definition_id);
 CREATE INDEX IF NOT EXISTS variable_definition_workflow ON variable_definition (workflow_definition_id);
 CREATE INDEX IF NOT EXISTS workflow_definition_name ON workflow_definition (created_by, name);
+CREATE INDEX IF NOT EXISTS task_run_definition ON task_run (task_definition_id);
+CREATE INDEX IF NOT EXISTS task_def_auth_user ON task_definition_authorization (username);
+CREATE INDEX IF NOT EXISTS workflow_def_auth_user ON workflow_definition_authorization (username);

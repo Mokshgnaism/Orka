@@ -1,15 +1,11 @@
 import { useState } from 'react';
 import { isOver, task, tasks, type TaskDetail } from '../api';
 import { useLive } from '../live';
-import { propertiesOf } from '../model/schema';
-import type { Json } from '../model/types';
 import { Link } from '../router';
-import { Answer } from '../ui/Answer';
+import { Answer, given } from '../ui/Answer';
 import { Due, Empty, Loading, Page, Time, Values } from '../ui/page';
 import { Badge, taskStatus, taskWord } from '../ui/status';
 
-/** What was given to the task beforehand and is not asked again in the form. */
-const given = (t: TaskDetail): [string, Json][] => { const asked = new Set(propertiesOf(t.schema).map((p) => p.name)); return Object.entries(t.input).filter(([name]) => !asked.has(name)); };
 
 export function TaskPage({ id }: { id: string }) {
   const { data: t, problem, reload } = useLive(() => task(id), id, 5000);

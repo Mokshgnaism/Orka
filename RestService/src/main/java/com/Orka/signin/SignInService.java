@@ -26,7 +26,6 @@ public class SignInService {
     static final Duration CODE_LIFETIME = Duration.ofMinutes(10);
     static final Duration RESEND_AFTER = Duration.ofSeconds(60);
     static final int CODES_PER_HOUR = 5;
-    static final int CODES_PER_HOUR_AND_ADDRESS = 30;
     static final int TRIES = 5;
     private static final Pattern EMAIL = Pattern.compile("[^\\s@<>,;:\"]+@[^\\s@<>,;:\"]+\\.[^\\s@<>,;:\".]+");
     private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{2,29}");
@@ -36,17 +35,21 @@ public class SignInService {
     private final CodeMailer mailer;
     private final JwtUtil jwt;
     private final Clock clock;
+    /** For all people behind one network address together; an office can be one. */
+    private final int codesPerHourAndAddress;
     /** Only addresses here can create an account; empty for any. Existing accounts are not affected. */
     private final List<String> signUpDomains;
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
     public SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt,
-                         @Value("${orka.sign-up-domains:}") List<String> signUpDomains) {
-        this(codes, users, mailer, jwt, Clock.systemUTC(), signUpDomains);
+                         @Value("${orka.sign-up-domains:}") List<String> signUpDomains,
+                         @Value("${orka.codes-per-hour-and-address:60}") int codesPerHourAndAddress) {
+        this(codes, users, mailer, jwt, Clock.systemUTC(), signUpDomains, codesPerHourAndAddress);
     }
 
-    SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt, Clock clock, List<String> signUpDomains) {
+    SignInService(SignInCodeRepository codes, UserRepository users, CodeMailer mailer, JwtUtil jwt, Clock clock, List<String> signUpDomains, int codesPerHourAndAddress) {
+        this.codesPerHourAndAddress = codesPerHourAndAddress;
         this.signUpDomains = signUpDomains.stream().map(domain -> domain.strip().toLowerCase(Locale.ROOT)).filter(domain -> !domain.isEmpty()).toList();
         this.codes = codes;
         this.users = users;
@@ -68,7 +71,7 @@ public class SignInService {
         if (!recent.isEmpty() && recent.getFirst().getCreatedAt().plus(RESEND_AFTER).isAfter(now)) {
             throw new SignInException(HttpStatus.TOO_MANY_REQUESTS, "We just sent a code. Wait a minute before asking for another.");
         }
-        if (recent.size() >= CODES_PER_HOUR || codes.countByRequestedFromAndCreatedAtAfter(address, anHourAgo) >= CODES_PER_HOUR_AND_ADDRESS) {
+        if (recent.size() >= CODES_PER_HOUR || codes.countByRequestedFromAndCreatedAtAfter(address, anHourAgo) >= codesPerHourAndAddress) {
             throw new SignInException(HttpStatus.TOO_MANY_REQUESTS, "Too many codes were asked for. Try again in an hour.");
         }
         codes.deleteByCreatedAtBefore(now.minus(Duration.ofDays(1)));

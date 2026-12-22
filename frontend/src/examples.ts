@@ -85,7 +85,11 @@ export function reviewExample(): Doc {
       Published: { internal: 'COMPLETED' }, 'Nobody reviewed it': { internal: 'ABORTED' },
     },
   });
-  doc.states.find((s) => s.name === 'Review')!.answerWithin = 3 * 86_400;
+  const [write, review] = doc.states;
+  review.answerWithin = 3 * 86_400;
+  // Each sees what the other wrote.
+  review.mappings = [{ to: '$.text_to_review', from: { kind: 'input', state: write.id, path: '$.text' } }];
+  write.mappings = [{ to: '$.please_change', from: { kind: 'input', state: review.id, path: '$.comment' } }];
   return finish(doc, [
     ['s:Text.Write', wire('input', 'Text.Review', '$.good', 'EQUAL', false)],
     ['s:Text.Review', wire('input', 'Text.Write', '$.text', 'EXISTS')],
@@ -95,3 +99,10 @@ export function reviewExample(): Doc {
     [FAILED, wire('in', 'Text.Nobody reviewed it')],
   ]);
 }
+
+/** What a newcomer can begin with. */
+export const EXAMPLES = [
+  { name: 'Purchase approval', hint: 'A manager decides, then a script places the order', make: approvalExample },
+  { name: 'Draft and review', hint: 'Goes back and forth until the text is good', make: reviewExample },
+  { name: 'Two ways to go ahead', hint: 'AND and OR gates over several tasks', make: gatesExample },
+];

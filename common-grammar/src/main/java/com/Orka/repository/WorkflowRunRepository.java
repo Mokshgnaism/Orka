@@ -49,13 +49,14 @@ public interface WorkflowRunRepository extends JpaRepository<WorkflowRun, UUID> 
      * A superset of what the user may see; callers must still filter through AuthorizationService.
      */
     @Query(value = """
-            WITH visible AS (
+            WITH mine AS (
+                SELECT wr.id FROM workflow_definition wd JOIN workflow_run wr ON wr.workflow_definition_id = wd.id WHERE wd.created_by = :username
+                UNION SELECT a.workflow_run_id FROM workflow_run_authorization a WHERE a.username = :username
+                UNION SELECT wr.id FROM workflow_definition_authorization a JOIN workflow_run wr ON wr.workflow_definition_id = a.workflow_definition_id WHERE a.username = :username),
+            visible AS (
                 SELECT wr.id, wr.started_at, wr.status, wd.created_by, wd.name
-                FROM workflow_run wr JOIN workflow_definition wd ON wd.id = wr.workflow_definition_id
-                WHERE (CAST(:name AS text) IS NULL OR wd.name = CAST(:name AS text) AND wd.created_by = CAST(:creator AS text))
-                  AND (wd.created_by = :username
-                    OR EXISTS (SELECT 1 FROM workflow_run_authorization a WHERE a.workflow_run_id = wr.id AND a.username = :username)
-                    OR EXISTS (SELECT 1 FROM workflow_definition_authorization a WHERE a.workflow_definition_id = wd.id AND a.username = :username)))
+                FROM mine JOIN workflow_run wr ON wr.id = mine.id JOIN workflow_definition wd ON wd.id = wr.workflow_definition_id
+                WHERE CAST(:name AS text) IS NULL OR wd.name = CAST(:name AS text) AND wd.created_by = CAST(:creator AS text))
             SELECT id FROM (
                 SELECT id, status, row_number() OVER (ORDER BY started_at DESC) AS place,
                        row_number() OVER (PARTITION BY created_by, name ORDER BY started_at DESC) AS own

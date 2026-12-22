@@ -26,15 +26,16 @@ public interface TaskRunRepository extends JpaRepository<TaskRun, UUID> {
 
     /** The tasks worth listing, chosen by their runs as in {@link WorkflowRunRepository#findListed}. */
     @Query(value = """
-            WITH visible AS (
+            WITH mine AS (
+                SELECT tr.id FROM workflow_definition wd JOIN workflow_run wr ON wr.workflow_definition_id = wd.id JOIN task_run tr ON tr.workflow_run_id = wr.id WHERE wd.created_by = :username
+                UNION SELECT a.task_run_id FROM task_run_authorization a WHERE a.username = :username
+                UNION SELECT tr.id FROM task_definition_authorization a JOIN task_run tr ON tr.task_definition_id = a.task_definition_id WHERE a.username = :username
+                UNION SELECT tr.id FROM workflow_run_authorization a JOIN task_run tr ON tr.workflow_run_id = a.workflow_run_id WHERE a.username = :username
+                UNION SELECT tr.id FROM workflow_definition_authorization a JOIN workflow_run wr ON wr.workflow_definition_id = a.workflow_definition_id JOIN task_run tr ON tr.workflow_run_id = wr.id WHERE a.username = :username),
+            visible AS (
                 SELECT tr.id, wr.id AS run, wr.started_at, wr.status, wd.created_by, wd.name
-                FROM task_run tr JOIN workflow_run wr ON wr.id = tr.workflow_run_id JOIN workflow_definition wd ON wd.id = wr.workflow_definition_id
-                WHERE (CAST(:name AS text) IS NULL OR wd.name = CAST(:name AS text) AND wd.created_by = CAST(:creator AS text))
-                  AND (wd.created_by = :username
-                    OR EXISTS (SELECT 1 FROM task_run_authorization a WHERE a.task_run_id = tr.id AND a.username = :username)
-                    OR EXISTS (SELECT 1 FROM task_definition_authorization a WHERE a.task_definition_id = tr.task_definition_id AND a.username = :username)
-                    OR EXISTS (SELECT 1 FROM workflow_run_authorization a WHERE a.workflow_run_id = wr.id AND a.username = :username)
-                    OR EXISTS (SELECT 1 FROM workflow_definition_authorization a WHERE a.workflow_definition_id = wd.id AND a.username = :username)))
+                FROM mine JOIN task_run tr ON tr.id = mine.id JOIN workflow_run wr ON wr.id = tr.workflow_run_id JOIN workflow_definition wd ON wd.id = wr.workflow_definition_id
+                WHERE CAST(:name AS text) IS NULL OR wd.name = CAST(:name AS text) AND wd.created_by = CAST(:creator AS text))
             SELECT id FROM (
                 SELECT id, status, dense_rank() OVER (ORDER BY started_at DESC, run) AS place,
                        dense_rank() OVER (PARTITION BY created_by, name ORDER BY started_at DESC, run) AS own

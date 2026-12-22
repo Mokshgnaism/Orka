@@ -1,7 +1,10 @@
 import { definitions, health, isOver, runs, tasks, type Run } from '../api';
+import { EXAMPLES } from '../examples';
 import { useLive } from '../live';
+import { emptyDoc } from '../model/types';
 import { groupVersions } from '../model/workflows';
-import { Link, useParam } from '../router';
+import { Link, navigate, useParam } from '../router';
+import { useStore } from '../store';
 import { Choices, Empty, Loading, Page, Time } from '../ui/page';
 import { STATUS, Square, runStatus, taskStatus, type StatusKey } from '../ui/status';
 import { TaskRow, mostUrgent } from '../ui/TaskRow';
@@ -27,10 +30,16 @@ export function Dashboard() {
       {mine.length > 0 && <ul className="list">{mine.slice(0, 5).map((t) => <TaskRow key={t.id} task={t} />)}</ul>}
       {mine.length > 5 && <Link to="/tasks" className="btn mt-2">All {mine.length} tasks</Link>}
       {data.runs.length === 0 ? (
-        <Empty>
-          <p className="mb-3">No workflow has run yet. Draw one and try it, or start one that someone shared with you.</p>
-          <div className="flex gap-2"><Link to="/builder" className="btn btn-ink">Open the builder</Link><Link to="/workflows" className="btn btn-line">See workflows</Link></div>
-        </Empty>
+        <div className="rounded-lg border border-line bg-surface p-6">
+          <h2 className="mb-1 text-base font-semibold">No workflow has run yet</h2>
+          <p className="mb-4 max-w-prose text-muted">A workflow says who is asked what, which scripts run, and what leads to what. Begin with an example and press “Try it”, or with an empty one.</p>
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {[...EXAMPLES, { name: 'Empty workflow', hint: 'Draw your own from the start', make: emptyDoc }].map((x) => (
+              <li key={x.name}><button type="button" className="h-full w-full rounded-lg border border-line p-4 text-left hover:border-accent hover:bg-sunken" onClick={() => { useStore.getState().load(x.make()); navigate('/builder'); }}><span className="block font-semibold text-accent">{x.name}</span><span className="mt-1 block text-muted">{x.hint}</span></button></li>
+            ))}
+          </ul>
+          {data.workflows.length > 0 && <p className="mt-4"><Link to="/workflows" className="link">Or start one of the {data.workflows.length} workflows you can see</Link></p>}
+        </div>
       ) : (
         <>
           <div className="mt-6 flex flex-wrap gap-3">

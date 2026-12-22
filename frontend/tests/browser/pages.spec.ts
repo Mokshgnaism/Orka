@@ -198,7 +198,7 @@ test.describe('on a phone', () => {
     await page.goto('/');
     await page.screenshot({ path: 'test-results/phone-home.png' });
     await page.getByRole('link', { name: /Approval.*Waiting for you/ }).click();
-    await expect(page.getByText('amount')).toBeVisible();
+    await expect(page.getByText('Amount')).toBeVisible();
     await page.screenshot({ path: 'test-results/phone-task.png' });
     await page.getByLabel('Approve this purchase?').selectOption('false');
     await page.getByRole('button', { name: 'Send answer' }).click();

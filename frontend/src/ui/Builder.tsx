@@ -1,7 +1,7 @@
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { Braces, CircleAlert, CircleCheck, FolderOpen, Redo2, SquareDashed, Undo2, Variable, WandSparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { approvalExample, gatesExample, reviewExample } from '../examples';
+import { EXAMPLES } from '../examples';
 import { fromDefinition, toDefinition } from '../model/definition';
 import { absolute } from '../model/graph';
 import { autoLayout } from '../model/layout';
@@ -78,7 +78,7 @@ function TopBar({ problems, onJson, onOpen, onTidy }: { problems: Problem[]; onJ
       <span className="ml-auto" />
       <Problems problems={problems} />
       <Dropdown label={<><FolderOpen size={16} />Open</>}>
-        {(close) => ([['Blank workflow', emptyDoc], ['Example: purchase approval', approvalExample], ['Example: two ways to go ahead', gatesExample], ['Example: draft and review', reviewExample]] as const).map(([name, make]) => (
+        {(close) => ([['Blank workflow', emptyDoc], ...EXAMPLES.map((x) => [`Example: ${x.name.charAt(0).toLowerCase()}${x.name.slice(1)}`, x.make])] as [string, () => Doc][]).map(([name, make]) => (
           <button key={name} type="button" className="btn w-full justify-start! whitespace-nowrap" onClick={() => { onOpen(make()); close(); }}>{name}</button>
         )).concat(<DraftList key="drafts" onOpen={() => close()} />)}
       </Dropdown>

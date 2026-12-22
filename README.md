@@ -511,6 +511,7 @@ Service configuration is stored in each module's `src/main/resources/application
 | `PG_USER`, `PG_PASSWORD` | the development account | All JPA services | Database account. Set your own outside development |
 | `ORKA_BIND` | `127.0.0.1` | All services with a port | Address to listen on |
 | `ORKA_SIGN_UP_DOMAINS` | empty | RestService | Email domains that may create an account, separated by commas; empty for any |
+| `ORKA_CODES_PER_HOUR` | `60` | RestService | Sign-in codes that people behind one network address can ask for in an hour, together |
 | `ORKA_AUTHORIZATION_MANAGER` | empty | RunManager, DefinitionManager, NotificationManager | Address of AuthorizationManager, when it is used |
 | `ORKA_REMIND_AFTER` | `24h` | NotificationManager | Time between reminders; `0` for none |
 | `ORKA_SCRIPTS_PARALLEL` | `4` | ScriptExecutor | Scripts that run at the same time; others wait |

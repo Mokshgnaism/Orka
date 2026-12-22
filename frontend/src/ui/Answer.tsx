@@ -1,8 +1,15 @@
 import { useState, type FormEvent } from 'react';
-import { sendInput } from '../api';
+import { sendInput, type TaskDetail } from '../api';
 import { propertiesOf, toFields } from '../model/schema';
 import type { Json } from '../model/types';
 import { Labelled } from './inputs';
+
+/** What was given to the task beforehand and is not asked again in the form. */
+export const given = (t: TaskDetail): [string, Json][] => {
+  const asked = new Set(propertiesOf(t.schema).map((p) => p.name));
+  // Field names cannot have spaces; people read them all the same.
+  return Object.entries(t.input).filter(([name, value]) => !asked.has(name) && value !== null).map(([name, value]) => { const words = name.replaceAll('_', ' '); return [words.charAt(0).toUpperCase() + words.slice(1), value]; });
+};
 
 /** The form a person fills in. Fields that were given a value beforehand start with it. */
 export function Answer({ taskRun, schema, given = {}, onSent }: { taskRun: string; schema: string; given?: Record<string, Json>; onSent: () => void }) {

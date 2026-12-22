@@ -36,7 +36,7 @@ class SignInServiceTest {
         public Clock withZone(ZoneId zone) { return this; }
         public Instant instant() { return now; }
     };
-    private final SignInService service = new SignInService(codes, users, mailer, jwt, clock, java.util.List.of());
+    private final SignInService service = new SignInService(codes, users, mailer, jwt, clock, java.util.List.of(), 30);
     private final List<SignInCode> stored = new ArrayList<>();
 
     @BeforeEach
@@ -152,7 +152,7 @@ class SignInServiceTest {
 
     @Test
     void whereOnlySomeDomainsMaySignUpOthersAreToldSoAfterProvingTheirAddress() {
-        SignInService closed = new SignInService(codes, users, mailer, jwt, clock, List.of("Orka.test", ""));
+        SignInService closed = new SignInService(codes, users, mailer, jwt, clock, List.of("Orka.test", ""), 30);
         when(users.findFirstByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
         assertThat(closed.verify("new@orka.test", askForCode("new@orka.test")).ticket()).isNotBlank();
         assertThatThrownBy(() -> closed.verify("new@evil-orka.test", askForCode("new@evil-orka.test"))).hasMessageContaining("orka.test");
