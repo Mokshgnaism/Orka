@@ -29,6 +29,9 @@ spring:
       concurrency: 4
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
     consumer:
+      properties:
+        # Topics may get their parts after this service has started; look for new ones often, not every 5 minutes.
+        metadata.max.age.ms: 10000
       group-id: notification-manager
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer

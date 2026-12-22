@@ -36,6 +36,9 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
 
     consumer:
+      properties:
+        # Topics may get their parts after this service has started; look for new ones often, not every 5 minutes.
+        metadata.max.age.ms: 10000
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
