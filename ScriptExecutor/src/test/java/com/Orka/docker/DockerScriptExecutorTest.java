@@ -60,4 +60,12 @@ class DockerScriptExecutorTest {
         ScriptJob job = new ScriptJob(UUID.randomUUID(), UUID.randomUUID(), "--privileged", "x", Map.of(), null, Duration.ofSeconds(1), 1, 0);
         assertThat(new DockerScriptExecutor(null, "1g", "1").execute(job).error()).contains("invalid docker image");
     }
+
+    @Test
+    void whatDockerSaysIsPutInWords() throws Exception {
+        Path none = directory.resolve("none.json");
+        assertThat(DockerScriptExecutor.outcome(new ProcessRunner.Result(false, 125, "", "docker: a\nno such network"), none, Duration.ofSeconds(5)).error()).contains("could not start").endsWith("no such network");
+        assertThat(DockerScriptExecutor.outcome(new ProcessRunner.Result(false, 137, "", ""), none, Duration.ofSeconds(5)).error()).contains("memory");
+        assertThat(DockerScriptExecutor.outcome(new ProcessRunner.Result(false, 127, "", ""), none, Duration.ofSeconds(5)).error()).contains("not found");
+    }
 }

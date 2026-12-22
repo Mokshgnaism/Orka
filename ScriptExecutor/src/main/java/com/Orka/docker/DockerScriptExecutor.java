@@ -27,6 +27,8 @@ public class DockerScriptExecutor {
     private static final Pattern ENVIRONMENT_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
+    private static final Duration DOWNLOAD = Duration.ofMinutes(15);
+
     private final ExecutorService executorService;
 
     private final String memory;
@@ -45,6 +47,10 @@ public class DockerScriptExecutor {
         }
         Path workspace = null;
         try {
+            ScriptOutcome missing = fetchImage(job);
+            if (missing != null) {
+                return missing;
+            }
             workspace = Files.createTempDirectory("orka-" + job.executionId());
             OBJECT_MAPPER.writeValue(workspace.resolve("input.json").toFile(), job.input());
             Files.writeString(workspace.resolve("command.sh"), script(job.command(), job.environment()));
@@ -70,13 +76,45 @@ public class DockerScriptExecutor {
         }
     }
 
+    /** Before the clock starts: a first download can take longer than the script. @return why it failed, or null */
+    private ScriptOutcome fetchImage(ScriptJob job) throws IOException, InterruptedException {
+        ProcessRunner.Result known = ProcessRunner.run(List.of("docker", "image", "inspect", "--format", "x", job.image()), Duration.ofSeconds(30), () -> { }, executorService);
+        if (known.exitCode() == 0) {
+            return null;
+        }
+        job.live().stderr("Downloading the image " + job.image() + "\n");
+        ProcessRunner.Result pulled = ProcessRunner.run(List.of("docker", "pull", "--quiet", job.image()), DOWNLOAD, () -> { }, executorService);
+        if (pulled.exitCode() == 0) {
+            return null;
+        }
+        return new ScriptOutcome(pulled.exitCode(), "", pulled.stderr(), null, pulled.timedOut()
+                ? "the image " + job.image() + " could not be downloaded within " + DOWNLOAD.toMinutes() + " minutes"
+                : "the image " + job.image() + " could not be downloaded: " + lastLine(pulled.stderr()));
+    }
+
+    private static String lastLine(String text) {
+        String[] lines = text.strip().split("\\R");
+        return lines[lines.length - 1].strip();
+    }
+
+    /** What the exit code says beyond its number. */
+    private static String reason(ProcessRunner.Result result) {
+        return switch (result.exitCode()) {
+            case 0 -> "";
+            case 125 -> "Docker could not start the container: " + lastLine(result.stderr());
+            case 127 -> "script exited with code 127: a command in it was not found in the image";
+            case 137 -> "script was killed, most likely because it used too much memory";
+            default -> "script exited with code " + result.exitCode();
+        };
+    }
+
     static ScriptOutcome outcome(ProcessRunner.Result result, Path outputFile, Duration timeout) throws IOException {
         if (result.timedOut()) {
             return new ScriptOutcome(result.exitCode(), result.stdout(), result.stderr(), null,
                     "script did not finish within " + timeout.toSeconds() + " seconds");
         }
         JsonNode output = null;
-        String error = result.exitCode() == 0 ? "" : "script exited with code " + result.exitCode();
+        String error = reason(result);
         if (Files.exists(outputFile)) {
             try {
                 output = OBJECT_MAPPER.readTree(Files.readString(outputFile));
