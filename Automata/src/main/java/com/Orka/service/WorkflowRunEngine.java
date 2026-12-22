@@ -2,9 +2,12 @@ package com.Orka.service;
 
 import com.Orka.entities.runtime.TaskRun;
 import com.Orka.entities.condition.Condition;
+import com.Orka.ENUM.status.StateRunStatus;
+import com.Orka.ENUM.status.TaskRunStatus;
 import com.Orka.ENUM.status.WorkflowRunStatus;
 import com.Orka.entities.condition.EvaluationContext;
 import com.Orka.entities.runtime.WorkflowRun;
+import com.Orka.publisher.StateRunEventPublisher;
 import com.Orka.repository.WorkflowRunRepository;
 import jakarta.transaction.Transactional;
 import lombok.extern.slf4j.Slf4j;
@@ -12,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.stream.Collectors;
 @Service
 @Slf4j
 @Transactional
@@ -19,11 +23,13 @@ public class WorkflowRunEngine {
     private final WorkflowRunRepository workflowRunRepository;
     private final TaskRunEngine taskRunEngine;
     private final StateRunEngine stateRunEngine;
+    private final StateRunEventPublisher eventPublisher;
 
-    public WorkflowRunEngine(WorkflowRunRepository workflowRunRepository, TaskRunEngine taskRunEngine, StateRunEngine stateRunEngine) {
+    public WorkflowRunEngine(WorkflowRunRepository workflowRunRepository, TaskRunEngine taskRunEngine, StateRunEngine stateRunEngine, StateRunEventPublisher eventPublisher) {
         this.workflowRunRepository = workflowRunRepository;
         this.taskRunEngine = taskRunEngine;
         this.stateRunEngine = stateRunEngine;
+        this.eventPublisher = eventPublisher;
     }
 
 //    State machine follows a same strategy to even update and start as well
@@ -52,11 +58,11 @@ public class WorkflowRunEngine {
         EvaluationContext evaluationContext = new EvaluationContext(workflowRun,workflowRun.getWorkflowDefinition());
         // Definitions created before these conditions existed have none.
         if(isSatisfied(workflowRun.getWorkflowDefinition().getCompletedCondition(), evaluationContext)){
-            workflowRun.setStatus(WorkflowRunStatus.COMPLETED);
-            workflowRun.setCompletedAt(Instant.now());
+            finish(workflowRun, WorkflowRunStatus.COMPLETED, null);
         }else if(isSatisfied(workflowRun.getWorkflowDefinition().getFailedCondition(), evaluationContext)){
-            workflowRun.setStatus(WorkflowRunStatus.FAILED);
-            workflowRun.setCompletedAt(Instant.now());
+            finish(workflowRun, WorkflowRunStatus.FAILED, null);
+        }else if(isStuck(workflowRun)){
+            finishStuck(workflowRun);
         }else {
             workflowRun.setStatus(WorkflowRunStatus.RUNNING);
         }
@@ -65,14 +71,16 @@ public class WorkflowRunEngine {
 
     /** A state's script finished; its output is already stored on the state run. */
     public void scriptCompleted(UUID workflowRunId, UUID stateRunId, boolean failed){
-        if(failed){
-            workflowRunRepository.findByIdForUpdate(workflowRunId).ifPresent(workflowRun ->
-                    workflowRun.getTaskRuns().stream()
-                            .flatMap(taskRun -> taskRun.getStateRuns().stream())
-                            .filter(stateRun -> stateRunId.equals(stateRun.getId()))
-                            .findFirst()
-                            .ifPresent(taskRunEngine::markScriptFailed));
-        }
+        workflowRunRepository.findByIdForUpdate(workflowRunId).ifPresent(workflowRun ->
+                workflowRun.getTaskRuns().stream()
+                        .flatMap(taskRun -> taskRun.getStateRuns().stream())
+                        .filter(stateRun -> stateRunId.equals(stateRun.getId()))
+                        .findFirst()
+                        .ifPresent(stateRun -> {
+                            stateRun.setAnsweredAt(Instant.now());
+                            if(failed)
+                                taskRunEngine.markScriptFailed(stateRun);
+                        }));
         advanceWorkflow(workflowRunId, false);
     }
 
@@ -94,6 +102,58 @@ public class WorkflowRunEngine {
                 return;
         }
         log.warn("Workflow run {} still changing after {} passes; its conditions probably form a cycle", workflowRun.getId(), maxPasses);
+    }
+
+    private void finish(WorkflowRun workflowRun, WorkflowRunStatus status, String reason){
+        workflowRun.setStatus(status);
+        workflowRun.setStatusReason(reason);
+        workflowRun.setCompletedAt(Instant.now());
+        eventPublisher.publishWorkflowFinished(workflowRun.getId());
+    }
+
+    /**
+     * Tasks only move when an answer or a script result arrives. When none is awaited, no event will ever
+     * come again and the run would stay RUNNING forever.
+     */
+    private static boolean isStuck(WorkflowRun workflowRun){
+        return workflowRun.getTaskRuns().stream()
+                .map(TaskRun::getCurrentStateRun)
+                .noneMatch(current -> current != null && TaskRunEngine.isPending(current));
+    }
+
+    private void finishStuck(WorkflowRun workflowRun){
+        Condition completed = workflowRun.getWorkflowDefinition().getCompletedCondition();
+        boolean noCompletedCondition = completed == null || completed.getExpression() == null || completed.getExpression().isBlank();
+        boolean allDone = workflowRun.getTaskRuns().stream().allMatch(taskRun -> taskRun.getStatus() == TaskRunStatus.COMPLETED);
+        if(noCompletedCondition && allDone){
+            finish(workflowRun, WorkflowRunStatus.COMPLETED, null);
+            return;
+        }
+        String reason = stuckReason(workflowRun);
+        log.warn("Workflow run {} stopped: {}", workflowRun.getId(), reason);
+        finish(workflowRun, WorkflowRunStatus.FAILED, reason);
+    }
+
+    /** Shown to people as it is. */
+    private static String stuckReason(WorkflowRun workflowRun){
+        String halted = workflowRun.getTaskRuns().stream()
+                .filter(taskRun -> taskRun.getCurrentStateRun() != null
+                        && !TaskRunEngine.isTerminal(taskRun.getCurrentStateRun().getStateDefinition()))
+                .map(taskRun -> {
+                    String state = taskRun.getCurrentStateRun().getStateDefinition().getName();
+                    return taskRun.getCurrentStateRun().getStatus() == StateRunStatus.FAILED
+                            ? "The script in \"%s\" of task \"%s\" failed, and nothing says what to do then.".formatted(state, taskRun.getTaskDefinitionName())
+                            : "Task \"%s\" stopped at \"%s\": no condition leads on from there.".formatted(taskRun.getTaskDefinitionName(), state);
+                })
+                .collect(Collectors.joining(" "));
+        if(!halted.isEmpty())
+            return halted;
+        String notStarted = workflowRun.getTaskRuns().stream()
+                .filter(taskRun -> taskRun.getCurrentStateRun() == null)
+                .map(taskRun -> "\"" + taskRun.getTaskDefinitionName() + "\"")
+                .collect(Collectors.joining(", "));
+        return "Nothing was left to do, but the workflow had not reached its end."
+                + (notStarted.isEmpty() ? "" : " Never started: " + notStarted + ".");
     }
 
     private static boolean isSatisfied(Condition condition, EvaluationContext context){

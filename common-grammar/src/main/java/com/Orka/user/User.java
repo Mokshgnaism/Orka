@@ -25,7 +25,16 @@ public class User {
 
     String email;
 
+    /** Not used any more: people sign in with an emailed code. */
+    @ToString.Exclude
     String password;
 
     boolean emailVerified;
+
+    /** False when the person turned emails about tasks and runs off. Null (older accounts) means on. */
+    Boolean taskEmails;
+
+    public boolean wantsTaskEmails() {
+        return !Boolean.FALSE.equals(taskEmails);
+    }
 }

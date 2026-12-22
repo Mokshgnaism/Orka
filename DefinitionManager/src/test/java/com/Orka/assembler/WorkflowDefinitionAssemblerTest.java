@@ -153,4 +153,39 @@ class WorkflowDefinitionAssemblerTest {
         assertEquals("completed", result.getCompletedCondition().getName());
         assertEquals("running", result.getRunningCondition().getName());
     }
+
+    private static CreateWorkflowDefinitionRequest failsWhen(String task, String state) {
+        return TestFixtures.minimalWorkflowRequest().toBuilder().setFailedCondition(com.Orka.apiContract.generated.Condition.newBuilder().setExpression("f").addAtomicConditions(
+                com.Orka.apiContract.generated.AtomicCondition.newBuilder().setName("f").setStateFailed(
+                        com.Orka.apiContract.generated.StateFailedCondition.newBuilder()
+                                .setDestinationTaskDefinitionName(task).setRequiredStateDefinitionName(state)))).build();
+    }
+
+    @Test
+    void assembleWorkflowDefinition_acceptsAStateFailedCondition() {
+        var condition = WorkflowDefinitionAssembler.assembleWorkflowDefinition(failsWhen("task1", "startState")).getFailedCondition();
+        var atomic = assertInstanceOf(com.Orka.entities.condition.atomic.StateFailedCondition.class, condition.getAtomicConditions().getFirst());
+        assertEquals("task1", atomic.getTaskDefinitionName());
+        assertEquals("startState", atomic.getStateDefinitionName());
+    }
+
+    @Test
+    void assembleWorkflowDefinition_rejectsAStateFailedConditionOnAnUnknownState() {
+        assertThrows(IllegalArgumentException.class,
+                () -> WorkflowDefinitionAssembler.assembleWorkflowDefinition(failsWhen("task1", "typo")));
+    }
+
+    /** Two tasks may both have a state with the same name. */
+    @Test
+    void assembleWorkflowDefinition_takesTheStartStateFromTheStartTask() {
+        CreateWorkflowDefinitionRequest base = TestFixtures.minimalWorkflowRequest();
+        CreateWorkflowDefinitionRequest request = base.toBuilder().clearTaskDefinitions()
+                .addTaskDefinitions(base.getTaskDefinitions(0).toBuilder().setName("other"))
+                .addTaskDefinitions(base.getTaskDefinitions(0))
+                .build();
+
+        WorkflowDefinition result = WorkflowDefinitionAssembler.assembleWorkflowDefinition(request);
+
+        assertSame(result.getTasks().get(1).getStates().getFirst(), result.getStartState());
+    }
 }

@@ -48,6 +48,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     jwt = cookie.getValue();
                     String username = jwtUtil.getUsername(jwt);
                     String email = jwtUtil.getEmail(jwt);
+                    if (username == null || username.isBlank()) {
+                        break; // e.g. a sign-up ticket, which identifies nobody
+                    }
                     User tempUser = User.builder().email(email).username(username).build();
                     Authentication auth = new UsernamePasswordAuthenticationToken(
                             tempUser,

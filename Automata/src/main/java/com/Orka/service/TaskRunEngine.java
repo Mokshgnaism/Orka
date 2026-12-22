@@ -91,14 +91,21 @@ public class TaskRunEngine {
         taskRunRepository.save(startTask);
     }
 
-    /** The script of this state produced no usable result. A transition may still move the task on. */
+    /**
+     * The script of this state failed and has no retries left. The task is failed unless a condition
+     * (usually a state_failed one) then moves it to another state.
+     */
     public void markScriptFailed(StateRun stateRun) {
-        stateRun.setStatus(StateRunStatus.FAILED);
-        stateRun.setExitedAt(Instant.now());
         TaskRun taskRun = stateRun.getTaskRun();
-        if (taskRun.getCurrentStateRun() != null && stateRun.getId().equals(taskRun.getCurrentStateRun().getId())) {
-            taskRun.setStatus(TaskRunStatus.FAILED);
+        if (taskRun.getCurrentStateRun() == null || !stateRun.getId().equals(taskRun.getCurrentStateRun().getId())) {
+            log.info("Ignoring the failed script of state run {}: the task has already moved on", stateRun.getId());
+            return;
         }
+        Instant now = Instant.now();
+        stateRun.setStatus(StateRunStatus.FAILED);
+        stateRun.setExitedAt(now);
+        taskRun.setStatus(TaskRunStatus.FAILED);
+        taskRun.setCompletedAt(now);
     }
 
     private void enter(TaskRun taskRun, StateRun next) {
@@ -114,6 +121,10 @@ public class TaskRunEngine {
         boolean aborted = definition.getInternalState() == ORKA_INTERNAL_STATE.ABORTED;
 
         next.setEnteredAt(now);
+        // A person is asked again; a script runs only once per run, so its result stays valid.
+        if (definition.getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT) {
+            next.setAnsweredAt(null);
+        }
         next.setExitedAt(terminal ? now : null);
         next.setStatus(!terminal ? StateRunStatus.ACTIVE : aborted ? StateRunStatus.CANCELLED : StateRunStatus.COMPLETED);
 
@@ -130,7 +141,15 @@ public class TaskRunEngine {
         stateRunEventPublisher.publishStateRunStartedEvent(next);
     }
 
-    private static boolean isTerminal(StateDefinition definition) {
+    /** True while an answer or a script result is still to come, so that the task may yet move. */
+    static boolean isPending(StateRun current) {
+        StateDefinition definition = current.getStateDefinition();
+        boolean awaitsSomething = definition.getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT
+                || definition.getScriptDefinition() != null;
+        return awaitsSomething && current.getAnsweredAt() == null;
+    }
+
+    static boolean isTerminal(StateDefinition definition) {
         return definition.getInternalState() == ORKA_INTERNAL_STATE.COMPLETED
                 || definition.getInternalState() == ORKA_INTERNAL_STATE.ABORTED;
     }

@@ -3,6 +3,7 @@ package com.Orka.assembler.utilResolver;
 import com.Orka.entities.bindings.InputBinding;
 import com.Orka.entities.condition.AtomicCondition;
 import com.Orka.entities.condition.Condition;
+import com.Orka.entities.condition.atomic.StateFailedCondition;
 import com.Orka.entities.condition.atomic.StateInputCondition;
 import com.Orka.entities.condition.atomic.StateOutputCondition;
 import com.Orka.entities.condition.atomic.WorkflowVariableCondition;
@@ -80,6 +81,10 @@ public final class WorkflowReferenceResolver {
             }
         }
 
+        resolveCondition(workflowDefinition.getCompletedCondition(), taskNameToId, stateByKey, variableNameToId);
+        resolveCondition(workflowDefinition.getFailedCondition(), taskNameToId, stateByKey, variableNameToId);
+        resolveCondition(workflowDefinition.getRunningCondition(), taskNameToId, stateByKey, variableNameToId);
+
         log.debug("Workflow reference resolution completed.");
     }
 
@@ -115,6 +120,15 @@ public final class WorkflowReferenceResolver {
                         taskIds,
                         stateByKey
                 );
+            }
+
+            else if (atomicCondition instanceof StateFailedCondition stateFailedCondition) {
+
+                String key = buildStateKey(stateFailedCondition.getTaskDefinitionName(), stateFailedCondition.getStateDefinitionName());
+                // A misspelled name would never match, and the failure branch would silently never run.
+                if (!stateByKey.containsKey(key)) {
+                    throw new IllegalArgumentException("Condition '" + stateFailedCondition.getName() + "' refers to an unknown state: " + key);
+                }
             }
 
             else if (atomicCondition instanceof WorkflowVariableCondition workflowVariableCondition) {

@@ -36,7 +36,9 @@ public final class ConditionEngine {
         return results;
     }
     private static List<String>tokenize(String expression){
-        return Arrays.stream(expression.split("\\s+")).toList();
+        // Spaces around operators and brackets are optional: "(A&&B)||C" is the same as "( A && B ) || C".
+        String spaced = expression.replaceAll("&&|\\|\\||[!()]", " $0 ").trim();
+        return Arrays.stream(spaced.split("\\s+")).toList();
     }
     private static int precedence(String token){
         return switch (token) {
@@ -64,6 +66,10 @@ public final class ConditionEngine {
                 }
                 operators.pop();
             }
+            else if(token.equals("!")){
+                // Comes before its operand, so nothing already waiting can be applied yet.
+                operators.push(token);
+            }
             else if(precedence(token) != 0){
                 while(!operators.empty() && !operators.peek().equals("(") && precedence(operators.peek()) >= precedence(token)){
                     output.add(operators.pop());
@@ -85,7 +91,7 @@ public final class ConditionEngine {
             if(precedence(token) == 0){
                 Boolean b = results.get(token);
                 if(b == null){
-                    throw new IllegalArgumentException("Invalid postfix expression");
+                    throw new IllegalArgumentException("Unknown condition '" + token + "' in expression");
                 }
                 stack.push(b);
             }

@@ -36,6 +36,20 @@ public class DefinitionMangerController
     }
 
     @Override
+    public void getWorkflowDefinition(GetWorkflowDefinitionRequest request, StreamObserver<GetWorkflowDefinitionResponse> responseObserver) {
+        try {
+            GetWorkflowDefinitionResponse response = definitionManagerService.getWorkflowDefinition(request);
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } catch (io.grpc.StatusRuntimeException e) {
+            responseObserver.onError(e);
+        } catch (Exception e) {
+            log.error("getWorkflowDefinition failed", e);
+            responseObserver.onError(Status.INTERNAL.withDescription(e.getMessage()).withCause(e).asRuntimeException());
+        }
+    }
+
+    @Override
     public void getAllWorkflowDefinitions(
             GetAllWorkflowDefinitionsRequest request,
             StreamObserver<GetAllWorkflowDefinitionsResponse>responseObserver

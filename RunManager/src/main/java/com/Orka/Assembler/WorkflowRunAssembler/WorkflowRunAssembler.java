@@ -33,6 +33,7 @@ public class WorkflowRunAssembler {
         workflowRun.setWorkflowDefinition(workflowDefinition);
         workflowRun.setStatus(WorkflowRunStatus.CREATED);
         workflowRun.setStartedAt(Instant.now());
+        workflowRun.setStartedBy(starterUsername);
         workflowRun.setCompletedAt(null);
 
         List<TaskRun> taskRuns = workflowDefinition.getTasks().stream()

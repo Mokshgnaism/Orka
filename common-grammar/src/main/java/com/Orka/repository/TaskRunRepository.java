@@ -3,6 +3,7 @@ package com.Orka.repository;
 import com.Orka.entities.runtime.TaskRun;
 import com.Orka.entities.runtime.WorkflowRun;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -13,6 +14,12 @@ import java.util.UUID;
 public interface TaskRunRepository extends JpaRepository<TaskRun, UUID> {
     @Query("SELECT tr.workflowRun.id FROM TaskRun tr WHERE tr.id = :id")
     java.util.Optional<UUID> findWorkflowRunId(@Param("id") UUID id);
+
+    /** One statement, so it cannot overwrite what another service is writing to the row. */
+    @Modifying
+    @Query("UPDATE TaskRun tr SET tr.retryCount = COALESCE(tr.retryCount, 0) + 1 WHERE tr.id = "
+            + "(SELECT sr.taskRun.id FROM StateRun sr WHERE sr.id = :stateRunId)")
+    void incrementRetryCount(@Param("stateRunId") UUID stateRunId);
 
     TaskRun findByWorkflowRunAndTaskDefinition_Id(WorkflowRun workflowRun, UUID taskDefinitionId);
 

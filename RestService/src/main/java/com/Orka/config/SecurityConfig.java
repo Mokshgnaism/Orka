@@ -4,6 +4,8 @@ import com.Orka.Filter.JwtAuthenticationFilter;
 import com.Orka.util.JwtUtil;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -39,6 +41,8 @@ public class SecurityConfig {
                         auth->auth.requestMatchers("/api/auth/**", "/error").permitAll()
                                 .anyRequest().authenticated()
                 )
+                // 401 tells the browser app to show the sign-in page; 403 means signed in but not allowed.
+                .exceptionHandling(errors -> errors.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .addFilterBefore(
                         new JwtAuthenticationFilter(jwtUtil),
                         UsernamePasswordAuthenticationFilter.class

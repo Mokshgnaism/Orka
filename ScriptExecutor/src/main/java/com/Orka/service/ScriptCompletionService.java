@@ -8,6 +8,7 @@ import com.Orka.entities.runtime.StateRun;
 import com.Orka.publisher.KafkaPublisher;
 import com.Orka.repository.ScriptExecutionRepository;
 import com.Orka.repository.StateRunRepository;
+import com.Orka.repository.TaskRunRepository;
 import com.Orka.util.AfterCommit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,24 +24,37 @@ public class ScriptCompletionService {
 
     private final StateRunRepository stateRunRepository;
     private final ScriptExecutionRepository scriptExecutionRepository;
+    private final TaskRunRepository taskRunRepository;
     private final KafkaPublisher kafkaPublisher;
 
     public ScriptCompletionService(StateRunRepository stateRunRepository,
                                    ScriptExecutionRepository scriptExecutionRepository,
+                                   TaskRunRepository taskRunRepository,
                                    KafkaPublisher kafkaPublisher) {
         this.stateRunRepository = stateRunRepository;
         this.scriptExecutionRepository = scriptExecutionRepository;
+        this.taskRunRepository = taskRunRepository;
         this.kafkaPublisher = kafkaPublisher;
+    }
+
+    /** Stores the failed attempt and records the next one. The other services are not told: the script is still going. */
+    @Transactional
+    public ScriptJob startRetry(ScriptJob job, ScriptOutcome failure) {
+        ScriptExecution failed = finish(job, failure);
+        ScriptExecution next = new ScriptExecution();
+        next.setScriptDefinition(failed.getScriptDefinition());
+        next.setStateRun(failed.getStateRun());
+        next.setAttemptNumber(job.attempt() + 1);
+        next.setRunning(true);
+        next.setStartedAt(Instant.now());
+        next = scriptExecutionRepository.save(next);
+        taskRunRepository.incrementRetryCount(job.stateRunId());
+        return job.nextAttempt(next.getId());
     }
 
     @Transactional
     public void complete(ScriptJob job, ScriptOutcome outcome) {
-        ScriptExecution execution = scriptExecutionRepository.findById(job.executionId()).orElseThrow();
-        execution.setRunning(false);
-        execution.setCompletedAt(Instant.now());
-        execution.setExitCode(outcome.exitCode());
-        execution.setStdout(outcome.stdout());
-        execution.setStderr(outcome.stderr());
+        finish(job, outcome);
         if (outcome.output() != null) {
             StateRun stateRun = stateRunRepository.findById(job.stateRunId()).orElseThrow();
             stateRun.setOutput(outcome.output());
@@ -54,6 +68,16 @@ public class ScriptCompletionService {
                 .setStderr(tail(outcome.stderr()))
                 .build();
         AfterCommit.run(() -> kafkaPublisher.publish_scriptExecution(event));
+    }
+
+    private ScriptExecution finish(ScriptJob job, ScriptOutcome outcome) {
+        ScriptExecution execution = scriptExecutionRepository.findById(job.executionId()).orElseThrow();
+        execution.setRunning(false);
+        execution.setCompletedAt(Instant.now());
+        execution.setExitCode(outcome.exitCode());
+        execution.setStdout(outcome.stdout());
+        execution.setStderr(outcome.stderr());
+        return execution;
     }
 
     private static String tail(String text) {

@@ -56,8 +56,8 @@ public class ScriptRunner {
             log.info("State run {} has no script [human task]", stateRun.getId());
             return;
         }
-        // Kafka may deliver the event twice; a script runs once per state run.
-        if (scriptExecutionRepository.findByStateRun_Id(stateRun.getId()).isPresent()) {
+        // Kafka may deliver the event twice; a script is started once per state run.
+        if (scriptExecutionRepository.existsByStateRun_Id(stateRun.getId())) {
             log.warn("Script for state run {} was already started; ignoring the event", stateRun.getId());
             return;
         }
@@ -72,14 +72,22 @@ public class ScriptRunner {
 
         ScriptJob job = new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
                 definition.getEntryCommand(), environment(definition, stateRun.getTaskRun().getWorkflowRun()),
-                stateRun.getInput(), timeout(definition.getTimeout()));
+                stateRun.getInput(), timeout(definition.getTimeout()),
+                1, definition.getMaxRetries() == null ? 0 : definition.getMaxRetries());
         // The other thread updates the execution row, so it must be committed first.
         AfterCommit.run(() -> executorService.submit(() -> run(job)));
     }
 
-    private void run(ScriptJob job) {
+    /** Runs the script, again while it fails and has retries left. Only the last outcome is reported. */
+    void run(ScriptJob job) {
         try {
-            scriptCompletionService.complete(job, dockerScriptExecutor.execute(job));
+            ScriptOutcome outcome = dockerScriptExecutor.execute(job);
+            while (outcome.failed() && job.canRetry()) {
+                log.warn("Script of state run {} failed on attempt {} of {}: {}", job.stateRunId(), job.attempt(), job.maxRetries() + 1, outcome.error());
+                job = scriptCompletionService.startRetry(job, outcome);
+                outcome = dockerScriptExecutor.execute(job);
+            }
+            scriptCompletionService.complete(job, outcome);
         } catch (Exception e) {
             log.error("Could not store the result of script execution {} (state run {})", job.executionId(), job.stateRunId(), e);
             // Report it as failed rather than leaving the task running forever.

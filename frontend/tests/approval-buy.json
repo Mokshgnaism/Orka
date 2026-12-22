@@ -1,0 +1,48 @@
+{
+  "name": "approval-buy",
+  "description": "bugtest workflow",
+  "startTaskDefinitionName": "Approval",
+  "startStateDefinitionName": "AskingApproval",
+  "version": 1,
+  "creatorName": "owner",
+  "username": "owner",
+  "authorizations": [ {"username": "bob", "authorization": "WORKFLOW_DEFINITION_VIEWER"} ],
+  "workflowVariables": [ {"name": "budget", "variableType": "INTEGER", "defaultValue": 100} ],
+  "taskDefinitions": [
+    { "name": "Approval", "description": "approve the purchase",
+      "authorizations": [ {"username": "bob", "authorization": "TASK_DEFINITION_CANDIDATE_ASSIGNEE"} ],
+      "states": [
+        { "name": "AskingApproval", "priority": 1, "internalState": "WAITING_FOR_INPUT",
+          "condition": {"conditionName": "start", "expression": ""},
+          "inputDefinition": {"jsonSchema": "{\"type\":\"object\",\"properties\":{\"approved\":{\"type\":\"boolean\"}}}"},
+          "outputDefinition": {"jsonSchema": "{\"type\":\"object\"}"} },
+        { "name": "Approved", "priority": 1, "internalState": "COMPLETED",
+          "condition": {"conditionName": "isApproved", "expression": "approvedTrue",
+            "atomicConditions": [ {"name": "approvedTrue", "stateInput": {"destinationTaskDefinitionName": "Approval",
+               "expectedValue": true, "comparisonOperator": "EQUAL",
+               "dataReference": {"stateInput": {"taskDefinitionName": "Approval", "stateDefinitionName": "AskingApproval", "jsonPath": "$.approved"}}}} ]},
+          "inputDefinition": {"jsonSchema": "{\"type\":\"object\"}"},
+          "outputDefinition": {"jsonSchema": "{\"type\":\"object\"}"} }
+      ] },
+    { "name": "Buy", "description": "buy it",
+      "authorizations": [],
+      "states": [
+        { "name": "Buying", "priority": 1, "internalState": "WAITING_FOR_INPUT",
+          "condition": {"conditionName": "afterApproval", "expression": "approvalDone",
+            "atomicConditions": [ {"name": "approvalDone", "stateIn": {"destinationTaskDefinitionName": "Approval", "requiredStateDefinitionName": "Approved"}} ]},
+          "inputDefinition": {"jsonSchema": "{\"type\":\"object\",\"properties\":{\"success\":{\"type\":\"boolean\"}}}"},
+          "outputDefinition": {"jsonSchema": "{\"type\":\"object\"}"} },
+        { "name": "Done", "priority": 1, "internalState": "COMPLETED",
+          "condition": {"conditionName": "bought", "expression": "successTrue",
+            "atomicConditions": [ {"name": "successTrue", "stateInput": {"destinationTaskDefinitionName": "Buy",
+               "expectedValue": true, "comparisonOperator": "EQUAL",
+               "dataReference": {"stateInput": {"taskDefinitionName": "Buy", "stateDefinitionName": "Buying", "jsonPath": "$.success"}}}} ]},
+          "inputDefinition": {"jsonSchema": "{\"type\":\"object\"}"},
+          "outputDefinition": {"jsonSchema": "{\"type\":\"object\"}"} }
+      ] }
+  ],
+  "completedCondition": {"conditionName": "wfDone", "expression": "buyDone",
+     "atomicConditions": [ {"name": "buyDone", "stateIn": {"destinationTaskDefinitionName": "Buy", "requiredStateDefinitionName": "Done"}} ]},
+  "failedCondition": {"conditionName": "never", "expression": ""},
+  "runningCondition": {"conditionName": "never", "expression": ""}
+}

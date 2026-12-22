@@ -46,6 +46,14 @@ message WorkflowVariableCondition {
   ComparisonOperator comparison_operator = 3;
 }
 
+// True once the script of that state has failed and used up its retries.
+message StateFailedCondition {
+
+  string destination_task_definition_name = 1;
+
+  string required_state_definition_name = 2;
+}
+
 message AtomicCondition {
 
   string name = 1;
@@ -59,6 +67,8 @@ message AtomicCondition {
     StateOutputCondition state_output = 4;
 
     WorkflowVariableCondition workflow_variable = 5;
+
+    StateFailedCondition state_failed = 6;
   }
 }
 

@@ -205,4 +205,35 @@ class DefinitionManagerServiceTest {
             this.completed = true;
         }
     }
+
+    @Test
+    void aDefinitionCanBeOpenedAgainExactlyAsItWasSubmitted() throws Exception {
+        definitionManagerService.createWorkflowDefinition(validRequest.toBuilder().setUsername("alice").build(), new CapturingObserver<>());
+        ArgumentCaptor<WorkflowDefinition> saved = ArgumentCaptor.forClass(WorkflowDefinition.class);
+        verify(workflowDefinitionRepository).save(saved.capture());
+        WorkflowDefinition definition = saved.getValue();
+        if (definition.getId() == null) definition.setId(UUID.randomUUID());
+        when(workflowDefinitionRepository.findById(definition.getId())).thenReturn(java.util.Optional.of(definition));
+
+        var response = definitionManagerService.getWorkflowDefinition(com.Orka.apiContract.generated.GetWorkflowDefinitionRequest.newBuilder()
+                .setId(definition.getId().toString()).setUsername("alice").build());
+
+        var opened = CreateWorkflowDefinitionRequest.newBuilder();
+        com.google.protobuf.util.JsonFormat.parser().merge(response.getSource(), opened);
+        assertEquals(validRequest.toBuilder().clearUsername().clearCreatorName().build(), opened.build());
+        assertTrue(response.getDefinition().getOpenable());
+    }
+
+    @Test
+    void aDefinitionTheUserMayNotSeeIsReportedAsMissing() {
+        UUID id = UUID.randomUUID();
+        doThrow(new com.Orka.authorization.AuthorizationException(com.Orka.authorization.AuthorizationException.Reason.NOT_FOUND, "no"))
+                .when(authorizationService).require("eve", Action.VIEW, ResourceRef.workflowDefinition(id));
+
+        var error = assertThrows(StatusRuntimeException.class, () -> definitionManagerService.getWorkflowDefinition(
+                com.Orka.apiContract.generated.GetWorkflowDefinitionRequest.newBuilder().setId(id.toString()).setUsername("eve").build()));
+
+        assertEquals(Status.Code.NOT_FOUND, error.getStatus().getCode());
+        verify(workflowDefinitionRepository, never()).findById(any());
+    }
 }

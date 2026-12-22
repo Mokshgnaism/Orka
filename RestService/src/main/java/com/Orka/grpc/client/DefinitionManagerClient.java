@@ -18,6 +18,10 @@ public class DefinitionManagerClient {
         return stub.createWorkflowDefinition(request);
     }
 
+    public com.Orka.apiContract.generated.GetWorkflowDefinitionResponse getWorkflowDefinition(com.Orka.apiContract.generated.GetWorkflowDefinitionRequest request){
+        return stub.getWorkflowDefinition(request);
+    }
+
     public GetAllWorkflowDefinitionsResponse getAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest request){
         return stub.getAllWorkflowDefinitions(request);
     }

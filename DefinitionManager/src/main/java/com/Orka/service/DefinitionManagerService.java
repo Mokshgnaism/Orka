@@ -1,5 +1,10 @@
 package com.Orka.service;
 
+import com.Orka.authorization.AuthorizationException;
+import com.google.protobuf.InvalidProtocolBufferException;
+import com.google.protobuf.util.JsonFormat;
+import java.time.Instant;
+import java.util.UUID;
 import com.Orka.apiContract.generated.*;
 import com.Orka.assembler.WorkflowDefinitionAssembler;
 import com.Orka.authorization.Action;
@@ -43,6 +48,8 @@ public class DefinitionManagerService {
         final WorkflowDefinition createdWorkflowDefinition;
         try {
             createdWorkflowDefinition = WorkflowDefinitionAssembler.assembleWorkflowDefinition(request);
+            createdWorkflowDefinition.setCreatedAt(Instant.now());
+            createdWorkflowDefinition.setSource(source(request));
         } catch (IllegalArgumentException e) {
             responseObserver.onError(Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException());
             return;
@@ -87,12 +94,44 @@ public class DefinitionManagerService {
         streamObserver.onCompleted();
     }
 
+    /** What to open in the builder again. Who submitted it is stored elsewhere and does not belong in a copy. */
+    private static String source(CreateWorkflowDefinitionRequest request) {
+        try {
+            return JsonFormat.printer().omittingInsignificantWhitespace()
+                    .print(request.toBuilder().clearUsername().clearCreatorName());
+        } catch (InvalidProtocolBufferException e) {
+            throw new IllegalArgumentException("The definition cannot be written as JSON: " + e.getMessage(), e);
+        }
+    }
+
+    public GetWorkflowDefinitionResponse getWorkflowDefinition(GetWorkflowDefinitionRequest request) {
+        UUID id;
+        try {
+            id = UUID.fromString(request.getId());
+            authorizationService.require(request.getUsername(), Action.VIEW, ResourceRef.workflowDefinition(id));
+        } catch (IllegalArgumentException | AuthorizationException e) {
+            throw Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException();
+        }
+        WorkflowDefinition definition = workflowDefinitionRepository.findById(id).orElseThrow(() ->
+                Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException());
+        return GetWorkflowDefinitionResponse.newBuilder()
+                .setDefinition(convertToDTO(definition, request.getUsername()))
+                .setSource(Objects.toString(definition.getSource(), ""))
+                .build();
+    }
+
     WorkflowDefinitionDTO convertToDTO(WorkflowDefinition workflowDefinition, String username) {
         WorkflowDefinitionDTO.Builder builder = WorkflowDefinitionDTO.newBuilder()
                 .setId(workflowDefinition.getId().toString())
                 .setName(Objects.toString(workflowDefinition.getName(), ""))
                 .setCreatedBy(Objects.toString(workflowDefinition.getCreatorName(), ""))
+                .setVersion(Objects.requireNonNullElse(workflowDefinition.getVersion(), 0))
+                .setCreatedAt(Objects.toString(workflowDefinition.getCreatedAt(), ""))
+                .setOpenable(workflowDefinition.getSource() != null)
                 .setNumberOfTasks(workflowDefinition.getTasks() == null ? 0 : workflowDefinition.getTasks().size());
+        if (workflowDefinition.getTasks() != null) {
+            workflowDefinition.getTasks().forEach(task -> builder.addTaskNames(Objects.toString(task.getName(), "")));
+        }
         if (workflowDefinition.getStartTaskDefinitionId() != null) {
             builder.setStartTaskId(workflowDefinition.getStartTaskDefinitionId().toString());
         }

@@ -11,4 +11,6 @@ service DefinitionManager{
         returns (CreateWorkflowDefinitionResponse);
   rpc GetAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest)
       returns (GetAllWorkflowDefinitionsResponse);
+  rpc GetWorkflowDefinition(GetWorkflowDefinitionRequest)
+      returns (GetWorkflowDefinitionResponse);
 }

@@ -19,6 +19,7 @@ import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.TaskRunRepository;
 import com.Orka.service.publisher.TaskRunEventPublisher;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.google.protobuf.Struct;
 import com.google.protobuf.Value;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -168,6 +169,34 @@ class TaskRunServiceTest {
         verify(stateRunRepository).save(taskRun.getCurrentStateRun());
     }
 
+    /** One field at a time can never satisfy a schema with two required fields. */
+    @Test
+    void theWholeFormCanBeGivenAtOnceAndKeepsWhatWasThere() throws Exception {
+        taskRun.getCurrentStateRun().setInput(JsonNodeFactory.instance.objectNode().put("order", "A1"));
+        taskRun.getCurrentStateRun().getStateDefinition().getInputDefinition().setJsonSchema(
+                "{\"type\":\"object\",\"properties\":{\"approved\":{\"type\":\"boolean\"},\"score\":{\"type\":\"integer\"}},\"required\":[\"approved\",\"score\"]}");
+        Struct form = Struct.newBuilder()
+                .putFields("approved", Value.newBuilder().setBoolValue(true).build())
+                .putFields("score", Value.newBuilder().setNumberValue(4).build()).build();
+        ProvideInputRequest request = input(taskRun.getId().toString()).toBuilder().setPath("$")
+                .setInputVal(Value.newBuilder().setStructValue(form)).build();
+
+        ProvideInputResponse response = service.provideInput(request);
+
+        assertThat(response.getHttpResponse().getError()).isEmpty();
+        assertThat(taskRun.getCurrentStateRun().getInput())
+                .isEqualTo(new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"order\":\"A1\",\"approved\":true,\"score\":4.0}")); // protobuf numbers are doubles
+        verify(publisher, times(1)).publish_input_provided_event(eq(taskRun.getId()), any());
+    }
+
+    @Test
+    void theWholeFormMustBeAnObject() {
+        ProvideInputResponse response = service.provideInput(input(taskRun.getId().toString()).toBuilder().setPath("$").build());
+
+        assertThat(response.getHttpResponse().getStatusCode()).isEqualTo(400);
+        verify(stateRunRepository, never()).save(any());
+    }
+
     @Test
     void malformedTaskRunIdReturns404WithoutPublishing() {
         ProvideInputResponse response = service.provideInput(input("not-a-uuid"));
@@ -231,5 +260,54 @@ class TaskRunServiceTest {
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("dave", TaskRunAuthRole.TASK_RUN_VIEWER),
                         org.assertj.core.groups.Tuple.tuple("legacy", TaskRunAuthRole.TASK_RUN_UNSPECIFIED));
+    }
+
+    private void askFor(String... fields) {
+        var schema = JsonNodeFactory.instance.objectNode();
+        var properties = schema.putObject("properties");
+        for (String field : fields) properties.putObject(field).put("type", "string");
+        taskRun.getCurrentStateRun().getStateDefinition().getInputDefinition().setJsonSchema(schema.toString());
+    }
+
+    @Test
+    void theAnswerIsCompleteOnlyOnceEveryFieldIsThere() {
+        askFor("approval", "note");
+
+        service.provideInput(input(taskRun.getId().toString()));
+        assertThat(taskRun.getCurrentStateRun().getAnsweredAt()).isNull();
+
+        service.provideInput(input(taskRun.getId().toString()).toBuilder().setPath("$.note").build());
+        assertThat(taskRun.getCurrentStateRun().getAnsweredAt()).isNotNull();
+    }
+
+    @Test
+    void aWholeFormIsACompleteAnswerEvenWithoutItsOptionalFields() {
+        askFor("approval", "note");
+
+        service.provideInput(input(taskRun.getId().toString()).toBuilder().setPath("$").setInputVal(Value.newBuilder()
+                .setStructValue(Struct.newBuilder().putFields("approval", Value.newBuilder().setStringValue("yes").build()))).build());
+
+        assertThat(taskRun.getCurrentStateRun().getAnsweredAt()).isNotNull();
+    }
+
+    @Test
+    void aRunThatHasEndedTakesNoMoreInput() {
+        run.setStatus(com.Orka.ENUM.status.WorkflowRunStatus.FAILED);
+
+        ProvideInputResponse response = service.provideInput(input(taskRun.getId().toString()));
+
+        assertThat(response.getHttpResponse().getStatusCode()).isEqualTo(409);
+        verify(stateRunRepository, never()).save(any());
+    }
+
+    @Test
+    void aTaskSaysWhetherItWaitsForWhoeverIsAsking() {
+        run.setStatus(com.Orka.ENUM.status.WorkflowRunStatus.RUNNING);
+        when(authorization.can("dave", Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId()))).thenReturn(true);
+
+        assertThat(service.toTaskRunDTO(taskRun, "dave").getWaitingForYou()).isTrue();
+        assertThat(service.toTaskRunDTO(taskRun, "eve").getWaitingForYou()).isFalse();
+        run.setStatus(com.Orka.ENUM.status.WorkflowRunStatus.FAILED);
+        assertThat(service.toTaskRunDTO(taskRun, "dave").getWaitingForYou()).isFalse();
     }
 }

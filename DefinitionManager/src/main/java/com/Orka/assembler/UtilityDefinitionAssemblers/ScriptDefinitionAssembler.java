@@ -14,6 +14,8 @@ import java.util.stream.Collectors;
 @Slf4j
 public class ScriptDefinitionAssembler {
 
+    static final int MAX_RETRIES_LIMIT = 100;
+
     public static ScriptDefinition assemble(
             com.Orka.apiContract.generated.ScriptDefinition scriptDefinitionDTO,
             UUID workflowDefinitionId,
@@ -30,6 +32,10 @@ public class ScriptDefinitionAssembler {
         Integer version = scriptDefinitionDTO.getVersion();
         String dockerImage = scriptDefinitionDTO.getDockerImage();
         Integer timeout = scriptDefinitionDTO.getTimeout();
+        int maxRetries = scriptDefinitionDTO.getMaxRetries();
+        if (maxRetries < 0 || maxRetries > MAX_RETRIES_LIMIT) {
+            throw new IllegalArgumentException("maxRetries of script '" + scriptName + "' must be between 0 and " + MAX_RETRIES_LIMIT);
+        }
 
         log.debug("""
                 Script Details
@@ -63,6 +69,7 @@ public class ScriptDefinitionAssembler {
                         .entryCommand(scriptDefinitionDTO.getEntryCommand())
                         .dockerImage(dockerImage)
                         .timeout(timeout)
+                        .maxRetries(maxRetries)
                         .environmentVariables(environmentVariables)
                         .build();
 

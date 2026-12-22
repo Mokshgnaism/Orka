@@ -1,5 +1,9 @@
 spring:
+  sql:
+    init:
+      mode: always # runs schema.sql
   jpa:
+    defer-datasource-initialization: true # after Hibernate has created the tables
     hibernate:
       ddl-auto: update
   kafka:

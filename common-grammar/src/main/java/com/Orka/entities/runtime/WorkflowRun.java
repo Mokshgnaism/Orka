@@ -32,7 +32,14 @@ public class WorkflowRun {
 
     private Instant startedAt;
 
+    /** Username of the person who started the run. */
+    private String startedBy;
+
     private Instant completedAt;
+
+    /** Why the run ended, when that is not simply its completed or failed condition. */
+    @Column(columnDefinition = "text")
+    private String statusReason;
 
     /**
      * Runtime values of workflow variables.

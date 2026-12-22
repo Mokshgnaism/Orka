@@ -5,9 +5,27 @@ spring:
   devtools:
     restart:
       enabled: false
+  sql:
+    init:
+      mode: always # runs schema.sql
   jpa:
+    defer-datasource-initialization: true # after Hibernate has created the tables
     hibernate:
       ddl-auto: update
+  mail:
+    host: ${MAIL_HOST:localhost}
+    port: ${MAIL_PORT:1025}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: ${MAIL_SMTP_AUTH:false}
+          starttls:
+            enable: ${MAIL_SMTP_STARTTLS:false}
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
   grpc:
     client:
       channels:
@@ -20,6 +38,8 @@ spring:
     username: postgres
     password: Mokshgna@123
     driver-class-name: org.postgresql.Driver
+orka:
+  mail-from: ${MAIL_FROM:no-reply@orka.local}
 logging:
   level:
     org.springframework.grpc: TRACE

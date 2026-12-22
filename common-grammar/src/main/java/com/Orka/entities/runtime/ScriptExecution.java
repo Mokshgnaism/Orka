@@ -15,6 +15,8 @@ import java.util.UUID;
 @Getter
 @Setter
 @AllArgsConstructor
+// One row per attempt; the same attempt can never be started twice.
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_script_execution_attempt", columnNames = {"state_run_id", "attempt_number"}))
 public class ScriptExecution {
 
     @Id

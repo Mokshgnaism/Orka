@@ -29,6 +29,13 @@ public class WorkflowDefinition {
 
     private Integer version;
 
+    private java.time.Instant createdAt;
+
+    /** The definition as it was submitted (JSON), so that it can be opened again. Null for older ones. */
+    @Column(columnDefinition = "text")
+    @ToString.Exclude
+    private String source;
+
     @Column(name = "created_by")
     private String creatorName;
 

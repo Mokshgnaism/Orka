@@ -14,6 +14,7 @@ This repository contains a working development-oriented service layout, but it i
 - [Repository layout](#repository-layout)
 - [Requirements](#requirements)
 - [Run with Docker Compose](#run-with-docker-compose)
+- [Web application](#web-application)
 - [Run services locally](#run-services-locally)
 - [REST API](#rest-api)
 - [gRPC API](#grpc-api)
@@ -59,7 +60,7 @@ flowchart LR
 | `RestService` | Authenticated HTTP facade; calls DefinitionManager and RunManager | Spring Boot HTTP | `http://localhost:4536` |
 | `Automata` | Consumes workflow events and advances the workflow state machine | Kafka consumer/producer | No HTTP port configured |
 | `ScriptExecutor` | Consumes activated-state events and runs configured scripts in Docker containers | Kafka consumer/producer | No HTTP port is intended |
-| `NotificationManager` | Consumes workflow events, resolves authorized recipients, broadcasts websocket notifications, and handles forgot-password email requests | Spring Boot HTTP/WebSocket and Kafka consumer | `http://localhost:4646` |
+| `NotificationManager` | Consumes workflow events, resolves authorized recipients, broadcasts websocket notifications, keeps each person's notifications, and emails people about their tasks | Spring Boot HTTP/WebSocket and Kafka consumer | `http://localhost:4646` |
 | `AuthorizationManager` | Intended authorization event consumer and authorization service | Incomplete; not currently runnable | None |
 
 The root project is an aggregator with `pom` packaging. The root `src` directory is not a service module and should not be used as the application entry point.
@@ -76,8 +77,9 @@ The root project is an aggregator with `pom` packaging. The root `src` directory
 ├── RestService/               HTTP API and JWT security
 ├── Automata/                  Workflow state-machine worker
 ├── ScriptExecutor/            Docker script-execution worker
-├── NotificationManager/       WebSocket notifications and forgot-password email
+├── NotificationManager/       WebSocket notifications, stored notifications and task emails
 ├── AuthorizationManager/      Incomplete authorization worker
+├── frontend/                  Workflow builder (React), runs in the browser
 └── src/                       Root Spring starter skeleton, not a reactor module
 ```
 
@@ -124,6 +126,7 @@ The public development endpoints are:
 - NotificationManager HTTP/WebSocket: `http://localhost:4646`
 - DefinitionManager gRPC: `localhost:9090`
 - RunManager gRPC: `localhost:7070`
+- Local mailbox, which catches every email: `http://localhost:8025`
 - PostgreSQL: `localhost:5432`
 - Kafka: `localhost:9092`
 
@@ -154,6 +157,36 @@ docker compose down -v
 ```
 
 The last command is destructive for local workflow definitions, runs, users, and related data.
+
+## Web application
+
+With PostgreSQL and Docker Desktop running, one command starts Kafka, a local mailbox, the services and the web application:
+
+```powershell
+.\start.cmd
+```
+
+Open http://localhost:8080 and sign in with your email address. There are no passwords: Orka emails a 6-digit code, and a new address picks a username. Until a mail server is configured, every email stays on this computer; read it at http://localhost:8025.
+
+To send real email, fill in the `MAIL_*` lines in `orka.env` and start again. `start.cmd` creates that file with a Gmail example, and Git ignores it.
+
+| Page | What it is for |
+| --- | --- |
+| Dashboard | What is waiting for you, and which runs stopped or failed |
+| Tasks | Find a task and answer it |
+| Workflow runs | Every run, and for each one its drawing, where it is, and why it stopped |
+| Workflows | Start a published workflow and choose who does its tasks, or open it in the builder |
+| Task definitions | The tasks of all published workflows |
+| Builder | Draw a workflow |
+| Notifications, Settings | What happened, and whether Orka may email you about it |
+
+Workflows published before Orka kept their drawing can be started, but not opened in the builder.
+
+Ctrl+C stops everything it started. It builds the services when their code has changed, and writes their output to `logs/`.
+
+In the builder, drag tasks, states and AND/OR/NOT gates onto the canvas and draw wires between them. A task can be added empty and filled in later. The colour of a wire says what it checks. **Publish** saves the workflow in Orka. **Try it** publishes it and starts a run in which you can answer every task yourself. **JSON** shows the definition, and opens an existing one. The draft is kept in the browser. The builder warns about places where a run could get stuck.
+
+To work on the web application alone, run `npm install` and `npm run dev` in `frontend/`.
 
 ## Run services locally
 
@@ -194,60 +227,40 @@ NotificationManager HTTP/WebSocket: http://localhost:4646
 
 ## REST API
 
-The REST facade is available at `http://localhost:4536`. `/api/auth/**` is public. Every other route requires authentication through the `JWT` HTTP-only cookie issued by login or signup.
+The REST facade is available at `http://localhost:4536`. `/api/auth/**` is public. Every other route requires authentication through the `JWT` HTTP-only cookie that is set by signing in, and returns `401` without it.
 
 The API currently returns Protobuf-generated message types through Spring's JSON conversion. Use the field names shown in the request contracts and inspect the response body and status code rather than assuming every error uses the same envelope.
 
 ### Authentication
 
-#### Sign up
+Signing in uses a code sent by email. There are no passwords.
 
-`POST /api/auth/signup`
+| Method | Route | Body | Result |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/code` | `{"email"}` | Emails a 6-digit code |
+| `POST` | `/api/auth/verify` | `{"email", "code"}` | Signs in, or returns a `ticket` when the address has no account yet |
+| `POST` | `/api/auth/account` | `{"ticket", "username"}` | Creates the account and signs in |
+| `POST` | `/api/auth/sign-out` | none | Clears the cookie |
+| `GET` | `/api/auth/session` | none | `{"user": ...}`, or `null` for `user` when nobody is signed in |
+| `PUT` | `/api/me` | `{"taskEmails": false}` | Turns emails about tasks and stopped runs on or off |
 
-Request body:
-
-```json
-{
-  "username": "alice",
-  "email": "alice@example.com",
-  "password": "change-this-password"
-}
-```
-
-A successful response sets the `JWT` HTTP-only cookie. Duplicate usernames or email addresses return `409 Conflict`.
+A code works once, for 10 minutes and 5 tries. A new code can be asked for after a minute, at most 5 times an hour for one address. An account from before keeps its username and data: sign in with its email address.
 
 ```powershell
-curl.exe -i -c cookies.txt -X POST http://localhost:4536/api/auth/signup `
-  -H "Content-Type: application/json" `
-  -d '{"username":"alice","email":"alice@example.com","password":"change-this-password"}'
+curl.exe -X POST http://localhost:4536/api/auth/code -H "Content-Type: application/json" -d '{"email":"alice@example.com"}'
+curl.exe -c cookies.txt -X POST http://localhost:4536/api/auth/verify -H "Content-Type: application/json" -d '{"email":"alice@example.com","code":"123456"}'
 ```
 
-#### Log in
+### Notifications
 
-`POST /api/auth/login`
+NotificationManager is available at `http://localhost:4646`. These routes use the same `JWT` cookie:
 
-Send either `username` or `email`, together with `password`:
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/notifications` | The signed-in person's notifications and how many are unread |
+| `POST` | `/api/notifications/read` | Marks all as read, or one with `?id=` |
 
-```json
-{
-  "username": "alice",
-  "password": "change-this-password"
-}
-```
-
-A request without a password returns `400`.
-
-The login response also sets the `JWT` cookie. Preserve it for subsequent requests:
-
-```powershell
-curl.exe -i -c cookies.txt -b cookies.txt -X POST http://localhost:4536/api/auth/login `
-  -H "Content-Type: application/json" `
-  -d '{"username":"alice","password":"change-this-password"}'
-```
-
-### Notifications and password reset
-
-NotificationManager is available at `http://localhost:4646`.
+It stores a notification when a task starts waiting for a person and when a run ends. It sends an email to the assignees and candidate assignees of a waiting task, and to the person who started a run that fails or is stopped. Emails are tried again when the mail server is unreachable, and are not sent for a task that was answered in the meantime.
 
 Authenticated websocket clients connect to:
 
@@ -279,30 +292,6 @@ Clients may also publish a notification over the websocket when the authenticate
 ```
 
 Supported scopes are `WORKFLOW_RUN`, `TASK_RUN`, `STATE_RUN`, `WORKFLOW_DEFINITION`, `TASK_DEFINITION`, and `USER`.
-
-Forgot-password email requests are accepted at:
-
-```text
-POST /api/notifications/forgot-password
-```
-
-Request body:
-
-```json
-{
-  "email": "alice@example.com"
-}
-```
-
-or:
-
-```json
-{
-  "username": "alice"
-}
-```
-
-Mail delivery is disabled by default with `MAIL_ENABLED=false`. Configure SMTP through `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM`, `MAIL_SMTP_AUTH`, and `MAIL_SMTP_STARTTLS`, then set `MAIL_ENABLED=true` to send email.
 
 ### Workflow definitions
 
@@ -354,6 +343,12 @@ Do not treat the empty arrays and conditions above as a complete valid business 
 
 The authenticated username is used by the controller when forwarding the request. The exact request and response types are defined by `definition_manager.proto` and `all_workflow_definitions.proto`.
 
+#### Get one workflow definition
+
+`GET /api/definition/workflowdefinitions/{id}`
+
+Returns the definition as it was submitted, for those who may view it. It is empty for definitions created before Orka kept it.
+
 ### Workflow runs
 
 All run routes require the `JWT` cookie.
@@ -397,7 +392,11 @@ curl.exe -b cookies.txt -X POST http://localhost:4536/api/run/provideInput `
   -d '{"username":"alice","taskRunId":"task-run-id","path":"$.approval","inputVal":"approved"}'
 ```
 
-`provideInput` returns `400` when the path is malformed or the input does not match the state's schema, `404` when the task run has no active state, and `409` when the state is not waiting for input.
+To answer a form with several fields, send them together: `"path": "$"` with an object such as `{"approved": true, "score": 4}` as `inputVal`. The schema is checked against the whole input every time, so a form with two or more required fields can only be answered this way.
+
+`provideInput` returns `400` when the path is malformed or the input does not match the state's schema, `404` when the task run has no active state, and `409` when the state is not waiting for input or the run has ended.
+
+A run that ended because of its own problem has a `statusReason`.
 
 For complex Protobuf `google.protobuf.Value` values, use the JSON representation expected by the Protobuf converter and verify the endpoint response in the running service.
 
@@ -411,6 +410,7 @@ Defined in `definition_manager.proto`:
 
 - `CreateWorkflowDefinition(CreateWorkflowDefinitionRequest)`
 - `GetAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest)`
+- `GetWorkflowDefinition(GetWorkflowDefinitionRequest)`
 
 ### RunManager service
 
@@ -434,8 +434,8 @@ A workflow definition is composed of:
 - Workflow variables with a declared type and default Protobuf value.
 - State input and output schemas and bindings.
 - Data references to constants, state input/output, or workflow variables.
-- Conditions over state, input, output, and workflow variables.
-- Optional script definitions containing a Docker image, version, entry command, timeout, and environment variables.
+- Conditions over state, failed scripts, input, output, and workflow variables.
+- Optional script definitions containing a Docker image, version, entry command, timeout, maximum retries, and environment variables.
 - Workflow and task authorization declarations.
 
 The canonical schema is the set of files in `common-grammar/src/main/proto`, especially:
@@ -463,6 +463,7 @@ Kafka topics are declared in `common-grammar/src/main/java/com/Orka/events/Kafka
 | `state-activated` | Automata | ScriptExecutor starts script execution; NotificationManager broadcasts state notifications |
 | `script-completed` | ScriptExecutor | Automata advances after script completion; NotificationManager broadcasts script result notifications |
 | `task-input-provided` | RunManager | Automata advances after external input; NotificationManager broadcasts task-input notifications |
+| `workflow-finished` | Automata | NotificationManager tells the people involved that a run completed, failed or was stopped |
 | `workflow-definition-created` | DefinitionManager | NotificationManager broadcasts definition-created notifications |
 
 The normal intended flow is:
@@ -476,6 +477,15 @@ The normal intended flow is:
 7. Automata consumes completion or input events and continues the run.
 8. NotificationManager consumes the same workflow events, resolves authorized recipients from PostgreSQL, and sends websocket notifications to connected clients.
 
+### Runs that cannot continue
+
+After every step Automata checks whether anything can still happen: a script that is running, or a person who has yet to answer. If not, the run ends:
+
+- It is `COMPLETED` when it has no completed condition and all its tasks are completed.
+- Otherwise it is `FAILED`, with a reason that names the task and state, for example `Task "Approval" stopped at "Ask manager": no condition leads on from there.` The person who started it is notified and emailed.
+
+The check runs when something happens in a run. Runs that were already stuck before this check existed stay `RUNNING`.
+
 Kafka is configured as a single plaintext broker with replication factor `1` in Compose. This is appropriate for local development only.
 
 ## Configuration
@@ -488,14 +498,16 @@ Service configuration is stored in each module's `src/main/resources/application
 | `KAFKA_ADDRESS` | `localhost:9092` | Kafka services | Kafka bootstrap server |
 | `DM_ADDRESS` | `static://localhost:9090` | RestService and workers where configured | DefinitionManager gRPC channel |
 | `RM_ADDRESS` | `static://localhost:7070` | RestService and workers where configured | RunManager gRPC channel |
-| `MAIL_ENABLED` | `false` | NotificationManager | Enables actual forgot-password email delivery |
-| `MAIL_HOST` | `localhost` | NotificationManager | SMTP host |
-| `MAIL_PORT` | `1025` | NotificationManager | SMTP port |
-| `MAIL_USERNAME` | empty | NotificationManager | SMTP username |
-| `MAIL_PASSWORD` | empty | NotificationManager | SMTP password |
-| `MAIL_FROM` | `no-reply@orka.local` | NotificationManager | Sender address for forgot-password email |
-| `MAIL_SMTP_AUTH` | `false` | NotificationManager | Enables SMTP authentication |
-| `MAIL_SMTP_STARTTLS` | `false` | NotificationManager | Enables SMTP STARTTLS |
+| `ORKA_JWT_SECRET` | a public development key | RestService, NotificationManager | Signs the sign-in cookies. Always set it outside development. `start.cmd` creates one |
+| `ORKA_URL` | `http://localhost:8080` | NotificationManager | Address of the web application, for the links in emails |
+| `MAIL_ENABLED` | `false` | NotificationManager | Sends emails about tasks and runs. `start.cmd` and Compose turn it on |
+| `MAIL_HOST` | `localhost` | RestService, NotificationManager | SMTP host |
+| `MAIL_PORT` | `1025` | RestService, NotificationManager | SMTP port |
+| `MAIL_USERNAME` | empty | RestService, NotificationManager | SMTP username |
+| `MAIL_PASSWORD` | empty | RestService, NotificationManager | SMTP password |
+| `MAIL_FROM` | `no-reply@orka.local` | RestService, NotificationManager | Sender address |
+| `MAIL_SMTP_AUTH` | `false` | RestService, NotificationManager | Enables SMTP authentication |
+| `MAIL_SMTP_STARTTLS` | `false` | RestService, NotificationManager | Enables SMTP STARTTLS |
 | `NOTIFICATION_ALLOWED_ORIGINS` | `http://localhost:8080,http://localhost:4536,http://localhost:4646` | NotificationManager | Comma-separated websocket origin patterns |
 
 Configured service ports:
@@ -517,7 +529,7 @@ The current repository contains development credentials directly in YAML and Com
 
 ### CORS and cookies
 
-RestService currently allows the origin `http://localhost:8080`, all methods and headers, and credentials. The JWT cookie is named `JWT`, is HTTP-only, uses `SameSite=Lax`, applies to `/`, and has a one-hour cookie lifetime. The JWT utility currently has a different token expiration configuration; align these values before production use.
+RestService currently allows the origin `http://localhost:8080`, all methods and headers, and credentials. The JWT cookie is named `JWT`, is HTTP-only, uses `SameSite=Lax`, applies to `/`, and lasts 7 days.
 
 NotificationManager allows websocket origins configured by `NOTIFICATION_ALLOWED_ORIGINS`. Its websocket handshake accepts the existing JWT from a bearer header, `JWT_COOKIE`, `JWT`, or a `token` query parameter.
 
@@ -525,7 +537,7 @@ NotificationManager allows websocket origins configured by `NOTIFICATION_ALLOWED
 
 `common-grammar` owns the shared entity and repository model. Persisted domains include:
 
-- Users and BCrypt password hashes.
+- Users, hashed sign-in codes, and stored notifications.
 - Workflow definitions, task definitions, state definitions, scripts, variables, conditions, and data references.
 - Workflow runs, task runs, state runs, and script executions.
 - Workflow-definition, task-definition, workflow-run, and task-run authorization records.
@@ -546,6 +558,14 @@ Run tests for one module and its required dependencies:
 .\mvnw.cmd -pl DefinitionManager -am test
 .\mvnw.cmd -pl AuthorizationManager -am test
 .\mvnw.cmd -pl RestService -am test
+```
+
+Test the frontend. The browser tests need Google Chrome installed:
+
+```powershell
+cd frontend
+npm test
+npm run test:browser
 ```
 
 Build and install all modules:
@@ -626,8 +646,22 @@ Guidelines:
 How a script runs:
 
 - `/orka` is mounted into the container. The state's input is in `/orka/input.json`, and the entry command is run with `sh` from `/orka/command.sh`, so the image must contain `sh`.
-- The script must write valid JSON to `/orka/output.json` and exit with code `0`. Anything else marks the task run `FAILED`.
+- The script must write valid JSON to `/orka/output.json` and exit with code `0`. Anything else is a failed attempt.
 - `timeout` is in seconds. `0` or no value means 500 seconds. The container is stopped when the time is up.
+- `maxRetries` (0 to 100, default 0) is how many more times a failed script is run. Retries start immediately. Each attempt has its own `script_execution` row, and the task run's `retryCount` counts the retries.
+- When the last attempt fails, the task run becomes `FAILED`, unless a condition moves it to another state. Use a `stateFailed` condition to branch on the failure:
+
+  ```json
+  {
+    "name": "computeFailed",
+    "stateFailed": {
+      "destinationTaskDefinitionName": "Compute",
+      "requiredStateDefinitionName": "Running"
+    }
+  }
+  ```
+
+  The same condition works in other tasks and in the workflow's `failedCondition`.
 - Declared environment variables take the workflow run's value, or their default when the run has none.
 
 Guidelines:
@@ -651,13 +685,8 @@ The following behavior is visible in the current source and should be treated as
 - AuthorizationManager has an empty application main and no `@SpringBootApplication`. Its Kafka handler parses the workflow-definition event but does not currently invoke the authorization addition service.
 - Authorization is enforced by the in-process module in `common-grammar` (`com.Orka.authorization`), backed by the shared PostgreSQL grant tables. It has not yet been moved behind the AuthorizationManager service.
 - ScriptExecutor depends on Docker access and expects the executed container to write `/orka/output.json` (it is the contract). See [Scripts and containers](#scripts-and-containers).
-- A failed or timed-out script marks its task run `FAILED`, but the workflow run stays `RUNNING`: no condition can react to a script failure yet.
 - If ScriptExecutor stops while a script is running, that execution stays marked as running and is not resumed.
-- NotificationManager broadcasts to currently connected websocket sessions only; it does not persist notification history.
-- NotificationManager's forgot-password endpoint sends an email link only. It does not create reset tokens or update passwords because no reset-token workflow or schema exists yet.
-- Forgot-password email delivery is disabled unless `MAIL_ENABLED=true` and SMTP settings are provided.
-- PostgreSQL credentials and the JWT signing secret are hard-coded in the current implementation.
-- The JWT token lifetime and JWT cookie lifetime are inconsistent.
+- PostgreSQL credentials are hard-coded in the current implementation. The JWT signing secret falls back to a public development key when `ORKA_JWT_SECRET` is not set.
 - All JPA services update the same schema concurrently.
 - Dockerfiles expose `8080`(not a bug but a design smell -> will be patched in the next release), while configured service ports are `4536`, `9090`, and `7070`. Compose maps the configured ports, but the Dockerfile metadata should be aligned.
 - Compose uses floating image tags such as `postgres` and `apache/kafka:latest`; pin versions for reproducible builds.(had to add the latest flag because of the issue with kafka-raft)
@@ -691,7 +720,7 @@ docker compose build --no-cache
 
 ### Authenticated requests return `401`
 
-- Call signup or login first.
+- Sign in first with `/api/auth/code` and `/api/auth/verify`.
 - Preserve the `JWT` cookie with `curl.exe -c cookies.txt` and send it with `curl.exe -b cookies.txt`.
 - Confirm that the request is sent to RestService on port `4536`.
 - For username-checked requests, ensure the request username matches the authenticated user.

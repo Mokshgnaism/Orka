@@ -22,6 +22,19 @@ public class StateRunEventPublisher {
         AfterCommit.run(() -> send(stateRunId));
     }
 
+    /** Tells NotificationManager that the run is over. */
+    public void publishWorkflowFinished(java.util.UUID workflowRunId) {
+        AfterCommit.run(() -> {
+            try {
+                byte[] event = com.Orka.apiContract.generated.WorkflowRunFinishedEvent.newBuilder()
+                        .setWorkflowRunId(workflowRunId.toString()).build().toByteArray();
+                kafkaTemplate.send(KafkaTopics.WORKFLOW_FINISHED, workflowRunId.toString(), event).get();
+            } catch (Exception e) {
+                log.error("[kafka unable to publish workflow finished event] {}", workflowRunId, e);
+            }
+        });
+    }
+
     private void send(String stateRunId) {
         try{
             StateRunStartedEvent stateRunStartedEvent = StateRunStartedEvent.newBuilder().setId(stateRunId).build();

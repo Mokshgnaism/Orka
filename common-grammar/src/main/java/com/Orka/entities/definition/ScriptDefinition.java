@@ -30,6 +30,8 @@ public class ScriptDefinition {
 
     Integer timeout ; // in seconds; null or 0 means the ScriptExecutor default
 
+    Integer maxRetries; // runs after the first failed one; null or 0 means no retry
+
     @ManyToMany(cascade = {CascadeType.DETACH, CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REFRESH})
     @JoinTable(
             name = "script_environment_variables",

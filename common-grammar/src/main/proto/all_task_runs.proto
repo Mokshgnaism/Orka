@@ -24,6 +24,12 @@ message TaskRunDTO {
   string workflow_definition_name=13;
   string owner=14;
   OrkaInternalState current_internal_state=15;
+  string workflow_run_status=16;
+  // the person's answer has arrived
+  bool answered=17;
+  // it waits for an answer that the asking user may give
+  bool waiting_for_you=18;
+  string waiting_since=19;
 }
 
 message GetAllTaskRunsResponse {

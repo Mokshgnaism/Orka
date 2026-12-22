@@ -36,6 +36,9 @@ public class StateRun {
 
     private Instant exitedAt;
 
+    /** When the person's complete answer, or the script's result, arrived. Null while it is still awaited. */
+    private Instant answeredAt;
+
     /**
      * Actual runtime input.
      */

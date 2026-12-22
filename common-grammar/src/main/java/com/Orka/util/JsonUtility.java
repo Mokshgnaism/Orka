@@ -57,6 +57,15 @@ public class JsonUtility {
         }
         log.info("json Path being sent by frontend {}",jsonPath);
 
+        if (jsonPath.equals("$")) {
+            // The whole document: its fields are set together, anything else stays.
+            if (!(value instanceof ObjectNode fields)) {
+                throw new IllegalArgumentException("The value for '$' must be an object");
+            }
+            root.setAll(fields);
+            return root;
+        }
+
         if (!jsonPath.startsWith("$."))
             throw new IllegalArgumentException(
                     "Invalid json path");
@@ -114,7 +123,7 @@ public class JsonUtility {
                 return actual.equals(expected);
 
             case NOT_EQUAL:
-                return !actual.equals(expected);
+                return !compare(actual, expected, ComparisonOperator.EQUAL);
 
             case GREATER_THAN:
                 return actual.asDouble() >

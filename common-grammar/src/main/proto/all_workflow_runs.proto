@@ -20,6 +20,8 @@ message WorkflowRunDTO {
   string completed_at = 7;
   int32 number_of_tasks = 8;
   repeated WorkflowRunAuthorization authorizations = 9;
+  // why the run ended, when it was stopped
+  string status_reason = 11;
 }
 
 message GetAllWorkflowRunsResponse {
@@ -73,6 +75,7 @@ message Edge{
     StateOutputCondition state_output=5;
     WorkflowVariableCondition workflow_var=6;
     PlaceHolderCondition placeHolder=7;
+    StateFailedCondition state_failed=9;
   }
 }
 message Node{

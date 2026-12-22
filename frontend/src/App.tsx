@@ -1,0 +1,101 @@
+import { Bell, Inbox, LayoutDashboard, ListChecks, Play, Settings as SettingsIcon, SquareDashed, SquarePen, Workflow, type LucideIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import * as api from './api';
+import { listen, useLive } from './live';
+import { Dashboard } from './pages/Dashboard';
+import { Notifications } from './pages/Notifications';
+import { RunPage } from './pages/RunPage';
+import { Runs } from './pages/Runs';
+import { Settings } from './pages/Settings';
+import { SignIn } from './pages/SignIn';
+import { TaskDefinitions } from './pages/TaskDefinitions';
+import { TaskPage } from './pages/TaskPage';
+import { Tasks } from './pages/Tasks';
+import { Workflows } from './pages/Workflows';
+import { Link, useLocation } from './router';
+import { useSession } from './session';
+import { useStore } from './store';
+import { Builder } from './ui/Builder';
+import { Empty, Page } from './ui/page';
+
+export function App() {
+  const theme = useStore((s) => s.theme);
+  const { user, problem, load } = useSession();
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  useEffect(() => { void load(); }, [load]);
+  if (user) return <Shell key={user.username} />;
+  if (user === null) return <SignIn />;
+  return problem
+    ? <div className="grid h-full place-items-center p-6 text-center"><div><p role="alert" className="mb-4 max-w-96 font-medium">{problem}</p><button type="button" className="btn btn-ink" onClick={() => void load()}>Try again</button></div></div>
+    : null;
+}
+
+/** `phone` items are the ones in the bar at the bottom of a small screen. */
+const PLACES: { to: string; name: string; icon: LucideIcon; phone?: boolean }[] = [
+  { to: '/', name: 'Dashboard', icon: LayoutDashboard, phone: true },
+  { to: '/tasks', name: 'Tasks', icon: Inbox, phone: true },
+  { to: '/runs', name: 'Workflow runs', icon: Play, phone: true },
+  { to: '/workflows', name: 'Workflows', icon: Workflow },
+  { to: '/task-definitions', name: 'Task definitions', icon: ListChecks },
+  { to: '/builder', name: 'Builder', icon: SquarePen },
+  { to: '/notifications', name: 'Notifications', icon: Bell, phone: true },
+  { to: '/settings', name: 'Settings', icon: SettingsIcon, phone: true },
+];
+
+function Place({ to, name, icon: Icon, slim, here, count }: (typeof PLACES)[number] & { slim: boolean; here: boolean; count: number }) {
+  return (
+    <Link to={to} className={`nav-item relative ${slim ? 'justify-center px-0!' : ''}`} aria-current={here ? 'page' : undefined} title={slim ? name : undefined}>
+      <Icon size={18} className="shrink-0" />
+      <span className={slim ? 'sr-only' : ''}>{name}</span>
+      {count > 0 && <span className={`count ${slim ? 'absolute right-0 top-0 min-w-4! px-1! leading-4!' : ''}`}>{count}</span>}
+    </Link>
+  );
+}
+
+function Shell() {
+  const { pathname } = useLocation();
+  const user = useSession((s) => s.user)!;
+  const [, page = '', id = ''] = pathname.split('/');
+  useEffect(listen, []);
+  const waiting = useLive(async () => (await api.tasks()).filter((t) => t.waitingForYou).length).data ?? 0;
+  const unread = useLive(async () => (await api.notifications()).unread).data ?? 0;
+  const count = (to: string) => (to === '/tasks' ? waiting : to === '/notifications' ? unread : 0);
+  const here = (to: string) => (to === '/' ? page === '' : `/${page}` === to);
+  // The builder needs the width, so there the menu shows only its icons.
+  const slim = page === 'builder';
+
+  return (
+    <div className="flex h-full flex-col md:flex-row">
+      <nav aria-label="Main" className={`hidden shrink-0 flex-col gap-0.5 border-r border-line bg-surface p-2.5 md:flex ${slim ? 'w-14' : 'w-54'}`}>
+        <Link to="/" className={`mb-3 mt-1 flex items-center gap-2 text-xl font-bold ${slim ? 'justify-center' : 'px-2.5'}`} style={{ fontStretch: '80%' }} aria-label="Orka">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="10" fill="currentColor" /><circle cx="10" cy="10" r="3.6" fill="var(--surface)" /></svg>{!slim && 'Orka'}
+        </Link>
+        {PLACES.map((p) => <Place key={p.to} {...p} slim={slim} here={here(p.to)} count={count(p.to)} />)}
+        {!slim && <p className="mt-auto truncate px-2.5 pb-1 text-muted" title={user.email}>{user.username}</p>}
+      </nav>
+      <div className="flex min-h-0 min-w-0 flex-1">
+        {page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <RunPage key={id} id={id} /> : <Runs />)
+          : page === 'workflows' ? <Workflows /> : page === 'task-definitions' ? <TaskDefinitions /> : page === 'notifications' ? <Notifications /> : page === 'settings' ? <Settings />
+            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="underline">Go to the dashboard</Link></p></Page>}
+      </div>
+      <nav aria-label="Main, small" className="flex shrink-0 justify-around border-t border-line bg-surface p-1.5 md:hidden">
+        {PLACES.filter((p) => p.phone).map(({ to, name, icon: Icon }) => (
+          <Link key={to} to={to} className="nav-item relative p-3!" aria-label={name} aria-current={here(to) ? 'page' : undefined}>
+            <Icon size={20} />{count(to) > 0 && <span className="count absolute right-0.5 top-0.5 min-w-4! px-1! leading-4!">{count(to)}</span>}
+          </Link>
+        ))}
+      </nav>
+    </div>
+  );
+}
+
+function BuilderPage() {
+  const [wide, setWide] = useState(window.innerWidth >= 768);
+  useEffect(() => {
+    document.title = 'Builder - Orka';
+    const measure = () => setWide(window.innerWidth >= 768);
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
+  return wide ? <div className="min-w-0 flex-1"><Builder /></div> : <Page title="Builder"><Empty><SquareDashed className="mb-2" />Drawing a workflow needs a wider screen. Open this page on a computer.</Empty></Page>;
+}

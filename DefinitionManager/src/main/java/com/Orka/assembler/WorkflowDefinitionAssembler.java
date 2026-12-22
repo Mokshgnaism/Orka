@@ -71,6 +71,7 @@ public class WorkflowDefinitionAssembler {
 
         List<com.Orka.entities.definition.StateDefinition> stateDefinitionsList =
                 createdTaskDefinitions.stream()
+                        .filter(taskDefinition -> startTaskDefinitionName.equals(taskDefinition.getName()))
                         .flatMap(taskDefinition -> taskDefinition.getStates().stream())
                         .filter(stateDefinition -> startStateDefinitionName.equals(stateDefinition.getName()))
                         .toList();

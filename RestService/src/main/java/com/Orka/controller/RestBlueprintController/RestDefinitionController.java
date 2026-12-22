@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,6 +44,13 @@ public class RestDefinitionController {
     private static String currentUsername() {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         return ((User) auth.getPrincipal()).getUsername();
+    }
+
+    /** One definition in full, as it was submitted. GrpcExceptionAdvice turns NOT_FOUND into 404. */
+    @GetMapping("/api/definition/workflowdefinitions/{id}")
+    public ResponseEntity<GetWorkflowDefinitionResponse> getWorkflowDefinition(@PathVariable String id) {
+        return ResponseEntity.ok(definitionManagerClient.getWorkflowDefinition(
+                GetWorkflowDefinitionRequest.newBuilder().setId(id).setUsername(currentUsername()).build()));
     }
 
     @PostMapping("/api/definition/workflowdefinitions")

@@ -41,6 +41,13 @@ services:
       timeout: 5s
       retries: 10
 
+  # Catches every email while no real mail server is configured. Read it at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   dm:
     build:
       context: ./DefinitionManager
@@ -95,6 +102,14 @@ services:
       KAFKA_ADDRESS: kafka:9092
       DM_ADDRESS: static://dm:9090
       RM_ADDRESS: static://rm:7070
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
+      MAIL_PORT: ${MAIL_PORT:-1025}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-no-reply@orka.local}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+      ORKA_JWT_SECRET: ${ORKA_JWT_SECRET:-}
 
   automata:
     build:
@@ -148,12 +163,15 @@ services:
     environment:
       PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
       KAFKA_ADDRESS: kafka:9092
-      MAIL_ENABLED: ${MAIL_ENABLED:-false}
-      MAIL_HOST: ${MAIL_HOST:-localhost}
+      MAIL_ENABLED: ${MAIL_ENABLED:-true}
+      MAIL_HOST: ${MAIL_HOST:-mailpit}
       MAIL_PORT: ${MAIL_PORT:-1025}
       MAIL_USERNAME: ${MAIL_USERNAME:-}
       MAIL_PASSWORD: ${MAIL_PASSWORD:-}
       MAIL_FROM: ${MAIL_FROM:-no-reply@orka.local}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+      MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+      ORKA_JWT_SECRET: ${ORKA_JWT_SECRET:-}
 
 volumes:
   postgres_data:

@@ -89,8 +89,11 @@ public class  WorkflowRunService {
                 .setNumberOfTasks(workflowRun.getTaskRuns() == null ? 0 : workflowRun.getTaskRuns().size());
         if (workflowRun.getWorkflowDefinition() != null) {
             builder.setWorkflowDefinitionId(workflowRun.getWorkflowDefinition().getId().toString())
-                    .setWorkflowDefinitionName(Objects.toString(workflowRun.getWorkflowDefinition().getName(), ""));
+                    .setWorkflowDefinitionName(Objects.toString(workflowRun.getWorkflowDefinition().getName(), ""))
+                    .setWorkflowDefinitionVersion(Objects.requireNonNullElse(workflowRun.getWorkflowDefinition().getVersion(), 0));
         }
+        builder.setStartedBy(Objects.toString(workflowRun.getStartedBy(), ""))
+                .setStatusReason(Objects.toString(workflowRun.getStatusReason(), ""));
         if (workflowRun.getStatus() != null) {
             builder.setStatus(workflowRun.getStatus().toString());
         }

@@ -7,6 +7,10 @@ public record ScriptOutcome(int exitCode, String stdout, String stderr, JsonNode
 
     public static final int NOT_RUN = -1;
 
+    public boolean failed() {
+        return !error.isBlank();
+    }
+
     public static ScriptOutcome failure(String error) {
         return new ScriptOutcome(NOT_RUN, "", "", null, error);
     }

@@ -57,7 +57,7 @@ class DockerScriptExecutorTest {
 
     @Test
     void anImageThatLooksLikeADockerOptionIsRejected() {
-        ScriptJob job = new ScriptJob(UUID.randomUUID(), UUID.randomUUID(), "--privileged", "x", Map.of(), null, Duration.ofSeconds(1));
+        ScriptJob job = new ScriptJob(UUID.randomUUID(), UUID.randomUUID(), "--privileged", "x", Map.of(), null, Duration.ofSeconds(1), 1, 0);
         assertThat(new DockerScriptExecutor(null).execute(job).error()).contains("invalid docker image");
     }
 }

@@ -3,6 +3,7 @@ package com.Orka.Assembler.WorkflowRunGraphAssembler;
 import com.Orka.apiContract.generated.*;
 import com.Orka.entities.condition.AtomicCondition;
 import com.Orka.entities.condition.Condition;
+import com.Orka.entities.condition.atomic.StateFailedCondition;
 import com.Orka.entities.condition.atomic.StateInCondition;
 import com.Orka.entities.condition.atomic.StateInputCondition;
 import com.Orka.entities.condition.atomic.StateOutputCondition;
@@ -40,7 +41,8 @@ public class WorkflowRunGraphAssembler {
                 Condition condition = stateRun.getStateDefinition().getConditionToBecomeActive();
                 String expression = condition.getExpression();
 
-                List<Edge> tempEdges = condition.getAtomicConditions().stream().map(atomicCondition -> BuildEdgeBetweenNodeToJoinNode(joinNodeId,atomicCondition,stateNameToId)).toList();
+                List<Edge> tempEdges = condition.getAtomicConditions().stream().map(atomicCondition -> BuildEdgeBetweenNodeToJoinNode(joinNodeId,atomicCondition,stateNameToId))
+                        .filter(java.util.Objects::nonNull).toList(); // workflow variables have no source state
                 if(tempEdges.isEmpty()){
                     continue;
 //                   // no need to join the merge node to current state node.
@@ -74,6 +76,16 @@ public class WorkflowRunGraphAssembler {
                     .setRequiredStateDefinitionName(((StateInCondition) atomicCondition).getStateDefinitionName()).build();
             String fromStateId = stateNameToId.get(((StateInCondition) atomicCondition).getStateDefinitionName());
             return Edge.newBuilder().setFrom(fromStateId).setTo(toId).setStateIn(condition).build();
+        }
+        if(atomicCondition instanceof StateFailedCondition failed){
+            return Edge.newBuilder()
+                    .setFrom(stateNameToId.get(failed.getStateDefinitionName()))
+                    .setTo(toId)
+                    .setName(failed.getName())
+                    .setStateFailed(com.Orka.apiContract.generated.StateFailedCondition.newBuilder()
+                            .setDestinationTaskDefinitionName(failed.getTaskDefinitionName())
+                            .setRequiredStateDefinitionName(failed.getStateDefinitionName()))
+                    .build();
         }
         if(atomicCondition instanceof StateInputCondition){
 

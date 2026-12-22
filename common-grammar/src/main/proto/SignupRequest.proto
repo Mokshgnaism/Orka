@@ -1,9 +1,0 @@
-syntax = "proto3";
-option java_package = "com.Orka.apiContract.generated";
-option java_multiple_files = true;
-import "httpResponse.proto";
-message SignupRequest{
-  string username=1;
-  string email=2;
-  string password=3;
-}

@@ -1,5 +1,6 @@
 package com.Orka.service;
 
+import com.Orka.ENUM.status.WorkflowRunStatus;
 import com.Orka.ENUM.typeEnums.ORKA_INTERNAL_STATE;
 import com.Orka.util.AfterCommit;
 import com.Orka.entities.definition.StateDefinition;
@@ -25,6 +26,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.kafka.shaded.com.google.protobuf.GeneratedMessageV3;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -61,6 +63,9 @@ public class TaskRunService {
         if(taskRun==null){
             return getNotAvailableResponse("taskRun not found for the given id",404);
         }
+        WorkflowRunStatus runStatus = taskRun.getWorkflowRun() == null ? null : taskRun.getWorkflowRun().getStatus();
+        if(runStatus == WorkflowRunStatus.COMPLETED || runStatus == WorkflowRunStatus.FAILED || runStatus == WorkflowRunStatus.CANCELLED)
+            return getNotAvailableResponse("this workflow has already ended",409);
         StateRun stateRun = taskRun.getCurrentStateRun();
         if(stateRun==null)
             return getNotAvailableResponse("no active state found for the given task run",404);
@@ -85,6 +90,10 @@ public class TaskRunService {
         }
 
         stateRun.setInput(updatedInput);
+        // Fields may be sent one by one. Once all are there Automata may conclude that nothing leads on and stop the run.
+        if (request.getPath().equals("$") || InputSchemaValidator.hasEveryField(stateDefinition.getInputDefinition().getJsonSchema(), updatedInput)) {
+            stateRun.setAnsweredAt(Instant.now());
+        }
         stateRunRepository.save(stateRun);
 
         return ProvideInputResponse.newBuilder().setDone(true)
@@ -184,6 +193,18 @@ public class TaskRunService {
             log.info("[we are sending the current internal state as] {} for task run {}",taskRun.getCurrentStateRun().getStateDefinition().getInternalState(), taskRun.getCurrentStateRun().getStateDefinition().getId());
             builder.setCurrentInternalState(ProtoEnumMapper.toProto(taskRun.getCurrentStateRun().getStateDefinition().getInternalState(),OrkaInternalState.class));
         }
+
+        if (workflowRun != null && workflowRun.getStatus() != null) {
+            builder.setWorkflowRunStatus(workflowRun.getStatus().toString());
+        }
+        StateRun current = taskRun.getCurrentStateRun();
+        boolean open = workflowRun != null && (workflowRun.getStatus() == WorkflowRunStatus.RUNNING || workflowRun.getStatus() == WorkflowRunStatus.CREATED);
+        if (open && current != null && current.getAnsweredAt() == null && current.getStateDefinition() != null
+                && current.getStateDefinition().getInternalState() == ORKA_INTERNAL_STATE.WAITING_FOR_INPUT) {
+            builder.setWaitingSince(Objects.toString(current.getEnteredAt(), ""));
+            builder.setWaitingForYou(authorizationService.can(username, Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId())));
+        }
+        builder.setAnswered(taskRun.getCurrentStateRun() != null && taskRun.getCurrentStateRun().getAnsweredAt() != null);
 
         if (taskRun.getCurrentStateDefinitionName() != null) {
             builder.setCurrentStateDefinitionName(
@@ -286,6 +307,8 @@ public class TaskRunService {
                 setDockerImage(scriptDefinition.getDockerImage())
                 .setScriptName(scriptDefinition.getScriptName())
                 .setEntryCommand(scriptDefinition.getEntryCommand())
+                .setTimeout(Objects.requireNonNullElse(scriptDefinition.getTimeout(), 0))
+                .setMaxRetries(Objects.requireNonNullElse(scriptDefinition.getMaxRetries(), 0))
                 .build();
     }
 }

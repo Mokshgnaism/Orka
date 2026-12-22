@@ -16,9 +16,22 @@ message WorkflowDefinitionDTO{
   string start_state_id=8;
   int32 numberOfTasks=9;
   repeated WorkflowDefinitionAuthorization authorizations =10;
+  string created_at=11;
+  // it can be opened in the builder
+  bool openable=12;
+  repeated string task_names=13;
 }
 message GetAllWorkflowDefinitionsResponse{
   repeated WorkflowDefinitionDTO workflowDefinitions = 1;
+}
+message GetWorkflowDefinitionRequest{
+  string id=1;
+  string username=2;
+}
+message GetWorkflowDefinitionResponse{
+  WorkflowDefinitionDTO definition=1;
+  // the submitted definition as JSON; empty for definitions created before it was kept
+  string source=2;
 }
 message GetAllWorkflowDefinitionsRequest{
   string username=1;
