@@ -12,8 +12,8 @@ import java.util.NoSuchElementException;
 import java.util.UUID;
 
 /**
- * Runs move when a message arrives, and a message can get lost: Kafka may be down at the wrong moment. So every run
- * that is not over is looked at again from time to time. For a run with nothing to do that changes nothing.
+ * Runs move when a message arrives, and a message can get lost: Kafka may be down at the wrong moment. So runs in
+ * which something is overdue are looked at again from time to time. For a run with nothing to do that changes nothing.
  */
 @Slf4j
 @Service
@@ -43,7 +43,7 @@ public class RunSweeper {
     @Scheduled(initialDelayString = "${orka.sweep-ms:60000}", fixedDelayString = "${orka.sweep-ms:60000}")
     public void sweep() {
         // Newer ones are left to their messages, which are probably still on their way.
-        for (UUID id : workflowRuns.findOpen(Instant.now().minus(Duration.ofSeconds(20)))) {
+        for (UUID id : workflowRuns.findUnsettled(Instant.now().minus(Duration.ofSeconds(20)))) {
             try {
                 engine.recover(id);
             } catch (IllegalArgumentException | IllegalStateException | NoSuchElementException e) {

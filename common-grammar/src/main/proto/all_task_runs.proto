@@ -46,6 +46,8 @@ message GetAllTaskRunsResponse {
 message GetAllTaskRunsRequest {
   string username = 1;
   string workflow_run_id = 2;
+  // only tasks of this workflow, whichever version; empty for all workflows
+  string workflow_definition_id = 3;
 }
 
 message GetSingleTaskRunRequest{

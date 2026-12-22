@@ -16,7 +16,9 @@ class HealthControllerTest {
     void aServiceThatIsSilentOrWasNeverSeenIsNotRunning() {
         ServiceHeartbeatRepository heartbeats = mock(ServiceHeartbeatRepository.class);
         when(heartbeats.findAll()).thenReturn(List.of(new ServiceHeartbeat("Automata", Instant.now().minusSeconds(8)), new ServiceHeartbeat("RunManager", Instant.now().minusSeconds(60))));
-        assertThat(new HealthController(heartbeats).health().get("services")).filteredOn(HealthController.Service::running)
+        assertThat(new HealthController(heartbeats, "").health().get("services")).filteredOn(HealthController.Service::running)
                 .extracting(HealthController.Service::name).containsExactly("Automata");
+        assertThat(new HealthController(heartbeats, "").health().get("services")).extracting(HealthController.Service::name).doesNotContain("AuthorizationManager");
+        assertThat(new HealthController(heartbeats, "localhost:6060").health().get("services")).extracting(HealthController.Service::name).contains("AuthorizationManager");
     }
 }

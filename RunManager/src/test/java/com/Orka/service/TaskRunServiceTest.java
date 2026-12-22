@@ -40,7 +40,7 @@ class TaskRunServiceTest {
     private final TaskRunEventPublisher publisher = mock(TaskRunEventPublisher.class);
     private final AuthorizationService authorization = mock(AuthorizationService.class);
     private final TaskRunService service = new TaskRunService(taskRunRepository, stateRunRepository, publisher, authorization,
-            mock(com.Orka.repository.WorkflowRunRepository.class), mock(com.Orka.repository.RunEventRepository.class));
+            mock(com.Orka.repository.WorkflowRunRepository.class), mock(com.Orka.repository.RunEventRepository.class), mock(com.Orka.repository.WorkflowDefinitionRepository.class));
 
     private TaskRun taskRun;
     private WorkflowRun run;
@@ -235,11 +235,13 @@ class TaskRunServiceTest {
     void getAllTaskRunsReturnsOnlyWhatFilterVisibleKeeps() {
         TaskRun hidden = new TaskRun();
         hidden.setId(UUID.randomUUID());
-        when(taskRunRepository.findAuthorizedTaskRuns("dave")).thenReturn(List.of(taskRun, hidden));
+        List<UUID> ids = List.of(taskRun.getId(), hidden.getId());
+        when(taskRunRepository.findListed("dave", null, null, WorkflowRunService.LISTED)).thenReturn(ids);
+        when(taskRunRepository.findAllById(ids)).thenReturn(List.of(taskRun, hidden));
         when(authorization.filterVisible(eq("dave"), eq(ResourceType.TASK_RUN), eq(List.of(taskRun, hidden)), any()))
                 .thenReturn(List.of(taskRun));
 
-        GetAllTaskRunsResponse response = service.getAllTaskRuns("dave");
+        GetAllTaskRunsResponse response = service.getAllTaskRuns(GetAllTaskRunsRequest.newBuilder().setUsername("dave").build());
 
         assertThat(response.getTaskRunsList()).extracting(TaskRunDTO::getId).containsExactly(taskRun.getId().toString());
     }

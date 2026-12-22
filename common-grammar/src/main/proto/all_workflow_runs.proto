@@ -38,6 +38,8 @@ message GetAllWorkflowRunsResponse {
 
 message GetAllWorkflowRunsRequest {
   string username = 1;
+  // only runs of this workflow, whichever version; empty for all workflows
+  string workflow_definition_id = 2;
 }
 
 message GetSingleWorkflowRunRequest{

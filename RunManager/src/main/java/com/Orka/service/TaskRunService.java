@@ -17,6 +17,7 @@ import com.Orka.entities.runtime.StateRun;
 import com.Orka.entities.runtime.TaskRun;
 import com.Orka.entities.runtime.RunEvent;
 import com.Orka.repository.RunEventRepository;
+import com.Orka.repository.WorkflowDefinitionRepository;
 import com.Orka.repository.WorkflowRunRepository;
 import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.TaskRunRepository;
@@ -44,9 +45,11 @@ public class TaskRunService {
     private final AuthorizationService authorizationService;
     private final WorkflowRunRepository workflowRunRepository;
     private final RunEventRepository events;
+    private final WorkflowDefinitionRepository workflowDefinitionRepository;
 
     public TaskRunService(TaskRunRepository taskRunRepository, StateRunRepository stateRunRepository, TaskRunEventPublisher taskRunEventPublisher, AuthorizationService authorizationService,
-                          WorkflowRunRepository workflowRunRepository, RunEventRepository events) {
+                          WorkflowRunRepository workflowRunRepository, RunEventRepository events, WorkflowDefinitionRepository workflowDefinitionRepository) {
+        this.workflowDefinitionRepository = workflowDefinitionRepository;
         this.workflowRunRepository = workflowRunRepository;
         this.events = events;
         this.taskRunRepository = taskRunRepository;
@@ -155,9 +158,19 @@ public class TaskRunService {
 
 
 //    BULK REQUEST
-    public GetAllTaskRunsResponse getAllTaskRuns(String username){
+    public GetAllTaskRunsResponse getAllTaskRuns(GetAllTaskRunsRequest request){
+        String username = request.getUsername();
+        com.Orka.entities.definition.WorkflowDefinition of = null;
+        if (!request.getWorkflowDefinitionId().isEmpty()) {
+            UUID id = parseId(request.getWorkflowDefinitionId());
+            of = id == null ? null : workflowDefinitionRepository.findById(id).orElse(null);
+            if (of == null) {
+                return GetAllTaskRunsResponse.getDefaultInstance();
+            }
+        }
+        List<UUID> listed = taskRunRepository.findListed(username, of == null ? null : of.getCreatorName(), of == null ? null : of.getName(), WorkflowRunService.LISTED);
         List<TaskRun> visibleTaskRuns = authorizationService.filterVisible(
-                username, ResourceType.TASK_RUN, taskRunRepository.findAuthorizedTaskRuns(username), TaskRun::getId);
+                username, ResourceType.TASK_RUN, taskRunRepository.findAllById(listed), TaskRun::getId);
         authorizationService.prepare(username, ResourceType.WORKFLOW_RUN, visibleTaskRuns.stream().map(taskRun -> taskRun.getWorkflowRun().getId()).toList());
         List<TaskRunDTO>taskRunDTOS = visibleTaskRuns.stream()
                 .map(taskRun -> toTaskRunDTO(taskRun, username))

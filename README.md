@@ -331,8 +331,8 @@ All run routes require the `JWT_COOKIE` cookie.
 | --- | --- | --- |
 | `POST` | `/api/run/startWorkflow` | Start a workflow run from a workflow-definition ID |
 | `POST` | `/api/run/provideInput` | Provide a value for a task-run input path |
-| `GET` | `/api/run/tasks` | List task runs visible to the authenticated user |
-| `GET` | `/api/run/workflows` | List workflow runs visible to the authenticated user |
+| `GET` | `/api/run/tasks` | Task runs the user may see, of the same runs as below |
+| `GET` | `/api/run/workflows` | Workflow runs the user may see: the newest 300, the newest 15 of every workflow, and those that are not over. `?workflow=<definition id>` for one workflow in all its versions |
 | `GET` | `/api/run/task/{id}` | Retrieve one task run |
 | `GET` | `/api/run/workflow/{id}` | Retrieve one workflow run with its tasks and its last 500 events |
 | `POST` | `/api/run/workflow/{id}/cancel` | End a run. For its managers, among them whoever started it |
@@ -476,7 +476,7 @@ After every event Automata checks the conditions of all states. Among the states
 
 ### When something goes down
 
-Messages can get lost, so the database decides. Every minute Automata looks at all open runs again and carries on where a message is missing. ScriptExecutor starts scripts that were never started, and runs a script again when the program that ran it is gone. It gives up after three such losses, or when more than an hour has passed. A run in which nothing happened for a week is not set in motion again: it is ended, unless it waits for a person.
+Messages can get lost, so the database decides. Every minute Automata looks for open runs in which something is overdue and carries on where a message is missing. ScriptExecutor starts scripts that were never started, and runs a script again when the program that ran it is gone. It gives up after three such losses, or when more than an hour has passed. A run in which nothing happened for a week is not set in motion again: it is ended, unless it waits for a person.
 
 ### Runs that cannot continue
 

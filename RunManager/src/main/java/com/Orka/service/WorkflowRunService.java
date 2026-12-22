@@ -97,9 +97,21 @@ public class  WorkflowRunService {
         return builder.build();
     }
 
-    public GetAllWorkflowRunsResponse getAllWorkflowRuns(String username){
+    /** Runs in one list. Older ones are still there, and found on the page of their workflow. */
+    static final int LISTED = 300;
+
+    public GetAllWorkflowRunsResponse getAllWorkflowRuns(GetAllWorkflowRunsRequest request){
+        String username = request.getUsername();
+        WorkflowDefinition of = null;
+        if(!request.getWorkflowDefinitionId().isEmpty()){
+            UUID id = TaskRunService.parseId(request.getWorkflowDefinitionId());
+            of = id == null ? null : workflowDefinitionRepository.findById(id).orElse(null);
+            if(of == null)
+                return GetAllWorkflowRunsResponse.getDefaultInstance();
+        }
+        List<UUID> listed = workflowRunRepository.findListed(username, of == null ? null : of.getCreatorName(), of == null ? null : of.getName(), LISTED);
         List<WorkflowRun> visibleRuns = authorizationService.filterVisible(
-                username, ResourceType.WORKFLOW_RUN, workflowRunRepository.findAuthorizedWorkflowRuns(username), WorkflowRun::getId);
+                username, ResourceType.WORKFLOW_RUN, workflowRunRepository.findAllById(listed), WorkflowRun::getId);
         List<WorkflowRunDTO>workflowRunDTOS = visibleRuns.stream().map(run -> toWorkflowRunDTO(run, username)).toList();
         return GetAllWorkflowRunsResponse.newBuilder().addAllWorkflowRuns(workflowRunDTOS).build();
     }

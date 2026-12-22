@@ -1,6 +1,6 @@
 import { ReactFlowProvider } from '@xyflow/react';
 import { Archive as ArchiveIcon, ArchiveRestore, CalendarClock, CircleStop, Play, RotateCw, SquarePen } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { assignTask, cancelRun, definitionSource, definitions, isOver, retryTask, run as loadRun, runs as loadRuns, saveWorkflowSettings, tasks as loadTasks, type Definition, type Run, type RunDetail, type RunEvent, type Task, type TaskDetail } from '../api';
 import { useLive } from '../live';
 import { openSource } from '../model/source';
@@ -27,13 +27,17 @@ const nothing = { went: new Map(), at: new Set<string>() };
  * the workflow itself, one run, or one task of a run.
  */
 export function WorkflowPage({ definition, run }: { definition?: string; run?: string }) {
-  const all = useLive(async () => { const [d, r, t] = await Promise.all([definitions(), loadRuns(), loadTasks()]); return { definitions: d, runs: r, tasks: t }; });
   const detail = useLive(async () => (run ? loadRun(run) : undefined), run ?? '', 3000);
+  // Going from one run of a workflow to another keeps what is known about the workflow.
+  const last = useRef(definition);
+  last.current = definition ?? detail.data?.run.definition ?? last.current;
+  const of = last.current;
+  const all = useLive(async () => { if (!of) return undefined; const [d, r, t] = await Promise.all([definitions(), loadRuns(of), loadTasks(of)]); return { definitions: d, runs: r, tasks: t }; }, of ?? '');
   const [task] = useParam('task');
   const [view, setView] = useParam('view');
   const picture = view || (run ? 'graph' : 'grid');
 
-  const shown = detail.data?.run.definition ?? all.data?.runs.find((r) => r.id === run)?.definition ?? definition;
+  const shown = detail.data?.run.definition ?? all.data?.runs.find((r) => r.id === run)?.definition ?? of;
   const workflow = useMemo((): Workflow | undefined => {
     if (!all.data || !shown) return undefined;
     const known = groupVersions(all.data.definitions).find((g) => g.versions.some((v) => v.id === shown));

@@ -23,20 +23,23 @@ public interface TaskRunRepository extends JpaRepository<TaskRun, UUID> {
 
     TaskRun findByWorkflowRunAndTaskDefinition_Id(WorkflowRun workflowRun, UUID taskDefinitionId);
 
-    @Query("""
-    select DISTINCT tr from TaskRun tr
-    JOIN tr.taskDefinition td\s
-    JOIN tr.workflowRun wr\s
-    JOIN wr.workflowDefinition wd\s
-    LEFT JOIN tr.authorizations auth
-    LEFT JOIN td.authorizations tdAuth
-    LEFT JOIN wr.authorizations wfAuth
-    LEFT JOIN wd.authorizationList wdAuth
-    where auth.username = :username
-    OR tdAuth.username = :username
-    OR wfAuth.username = :username
-    OR wdAuth.username = :username
-    OR wd.creatorName = :username
-""")
-    List<TaskRun>findAuthorizedTaskRuns(@Param("username")String username);
+
+    /** The tasks worth listing, chosen by their runs as in {@link WorkflowRunRepository#findListed}. */
+    @Query(value = """
+            WITH visible AS (
+                SELECT tr.id, wr.id AS run, wr.started_at, wr.status, wd.created_by, wd.name
+                FROM task_run tr JOIN workflow_run wr ON wr.id = tr.workflow_run_id JOIN workflow_definition wd ON wd.id = wr.workflow_definition_id
+                WHERE (CAST(:name AS text) IS NULL OR wd.name = CAST(:name AS text) AND wd.created_by = CAST(:creator AS text))
+                  AND (wd.created_by = :username
+                    OR EXISTS (SELECT 1 FROM task_run_authorization a WHERE a.task_run_id = tr.id AND a.username = :username)
+                    OR EXISTS (SELECT 1 FROM task_definition_authorization a WHERE a.task_definition_id = tr.task_definition_id AND a.username = :username)
+                    OR EXISTS (SELECT 1 FROM workflow_run_authorization a WHERE a.workflow_run_id = wr.id AND a.username = :username)
+                    OR EXISTS (SELECT 1 FROM workflow_definition_authorization a WHERE a.workflow_definition_id = wd.id AND a.username = :username)))
+            SELECT id FROM (
+                SELECT id, status, dense_rank() OVER (ORDER BY started_at DESC, run) AS place,
+                       dense_rank() OVER (PARTITION BY created_by, name ORDER BY started_at DESC, run) AS own
+                FROM visible) ranked
+            WHERE place <= :newest OR own <= 15 OR (status IN (0, 1) AND place <= 20 * :newest)
+            """, nativeQuery = true)
+    List<UUID> findListed(@Param("username") String username, @Param("creator") String creator, @Param("name") String name, @Param("newest") int newest);
 }

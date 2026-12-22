@@ -155,11 +155,13 @@ class WorkflowRunServiceTest {
     void getAllWorkflowRunsReturnsOnlyVisibleRuns() {
         WorkflowRun visible = run();
         WorkflowRun hidden = run();
-        when(runs.findAuthorizedWorkflowRuns("bob")).thenReturn(List.of(visible, hidden));
+        List<UUID> ids = List.of(visible.getId(), hidden.getId());
+        when(runs.findListed("bob", null, null, WorkflowRunService.LISTED)).thenReturn(ids);
+        when(runs.findAllById(ids)).thenReturn(List.of(visible, hidden));
         when(authorization.filterVisible(eq("bob"), eq(ResourceType.WORKFLOW_RUN), eq(List.of(visible, hidden)), any()))
                 .thenReturn(List.of(visible));
 
-        assertThat(service.getAllWorkflowRuns("bob").getWorkflowRunsList())
+        assertThat(service.getAllWorkflowRuns(GetAllWorkflowRunsRequest.newBuilder().setUsername("bob").build()).getWorkflowRunsList())
                 .extracting(WorkflowRunDTO::getId).containsExactly(visible.getId().toString());
     }
 

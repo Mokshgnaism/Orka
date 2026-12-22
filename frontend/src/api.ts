@@ -112,7 +112,8 @@ const objectOf = (v: any): Record<string, Json> => (v && typeof v === 'object' &
 const detailOf = (r: any): TaskDetail => ({ ...taskOf(r.taskRun ?? {}), schema: r.currentStateRun?.inputSchema || '{"type":"object"}', input: objectOf(r.currentStateRun?.inputValue), output: objectOf(r.currentStateRun?.outputValue) });
 
 const newest = <T extends { startedAt: string }>(items: T[]) => items.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-export const runs = async (): Promise<Run[]> => newest(((await shared('/api/run/workflows')).workflowRuns ?? []).map(runOf));
+/** The newest, and the last few of every workflow. With a definition: those of that workflow only, in any version. */
+export const runs = async (of = ''): Promise<Run[]> => newest(((await shared(`/api/run/workflows${of && `?workflow=${of}`}`)).workflowRuns ?? []).map(runOf));
 /** One line in the history of a run. */
 export interface RunEvent { kind: 'STARTED' | 'ENTERED' | 'ANSWERED' | 'SCRIPT_RETRIED' | 'SCRIPT_FINISHED' | 'SCRIPT_FAILED' | 'TIMED_OUT' | 'TASK_RETRIED' | 'ASSIGNED' | 'COMPLETED' | 'FAILED' | 'STOPPED' | 'CANCELLED'; at: string; task: string; state: string; actor: string; message: string }
 const eventOf = (e: any): RunEvent => ({ kind: e.kind, at: e.at ?? '', task: e.taskName ?? '', state: e.stateName ?? '', actor: e.actor ?? '', message: e.message ?? '' });
@@ -121,7 +122,7 @@ export async function run(id: string): Promise<RunDetail> {
   const r = await call(`/api/run/workflow/${id}`);
   return { run: runOf(r.workflowRun), tasks: (r.taskRuns ?? []).map(detailOf), events: (r.events ?? []).map(eventOf).reverse() };
 }
-export const tasks = async (): Promise<Task[]> => newest(((await shared('/api/run/tasks')).taskRuns ?? []).map(taskOf));
+export const tasks = async (of = ''): Promise<Task[]> => newest(((await shared(`/api/run/tasks${of && `?workflow=${of}`}`)).taskRuns ?? []).map(taskOf));
 export const task = async (id: string): Promise<TaskDetail> => detailOf(await call(`/api/run/task/${id}`));
 
 /** Starts a run; each task is given to the people named for it. */

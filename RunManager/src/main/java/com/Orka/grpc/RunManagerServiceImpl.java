@@ -55,12 +55,12 @@ public class RunManagerServiceImpl extends RunManagerGrpc.RunManagerImplBase {
 
     @Override
     public void getAllWorkflowRuns(GetAllWorkflowRunsRequest request, StreamObserver<GetAllWorkflowRunsResponse> observer) {
-        answer(observer, () -> workflowRunService.getAllWorkflowRuns(request.getUsername()));
+        answer(observer, () -> workflowRunService.getAllWorkflowRuns(request));
     }
 
     @Override
     public void getAllTaskRuns(GetAllTaskRunsRequest request, StreamObserver<GetAllTaskRunsResponse> observer) {
-        answer(observer, () -> taskRunService.getAllTaskRuns(request.getUsername()));
+        answer(observer, () -> taskRunService.getAllTaskRuns(request));
     }
 
     @Override

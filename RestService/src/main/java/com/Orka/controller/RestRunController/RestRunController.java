@@ -33,19 +33,19 @@ public class RestRunController {
     }
 
     @GetMapping("/api/run/tasks")
-    public ResponseEntity<GetAllTaskRunsResponse> getAllTaskRuns() {
+    public ResponseEntity<GetAllTaskRunsResponse> getAllTaskRuns(@RequestParam(defaultValue = "") String workflow) {
         User user = currentUser();
 
-        var request = GetAllTaskRunsRequest.newBuilder().setUsername(user.getUsername()).build();
+        var request = GetAllTaskRunsRequest.newBuilder().setUsername(user.getUsername()).setWorkflowDefinitionId(workflow).build();
 
          GetAllTaskRunsResponse response =  runManagerClient.getAllTaskRuns(request);
          return ResponseEntity.ok().body(response);
     }
 
     @GetMapping("/api/run/workflows")
-    public ResponseEntity<GetAllWorkflowRunsResponse> getAllWorkflowRuns() {
+    public ResponseEntity<GetAllWorkflowRunsResponse> getAllWorkflowRuns(@RequestParam(defaultValue = "") String workflow) {
         User user = currentUser();
-        var request = GetAllWorkflowRunsRequest.newBuilder().setUsername(user.getUsername()).build();
+        var request = GetAllWorkflowRunsRequest.newBuilder().setUsername(user.getUsername()).setWorkflowDefinitionId(workflow).build();
 
         GetAllWorkflowRunsResponse response = runManagerClient.getAllWorkflowRuns(request);
 

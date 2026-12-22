@@ -18,7 +18,7 @@ class RunSweeperTest {
     @Test
     void aBrokenRunIsEndedABusyOneIsLeftForLaterAndTheRestAreLookedAt() {
         UUID broken = UUID.randomUUID(), busy = UUID.randomUUID(), fine = UUID.randomUUID();
-        when(runs.findOpen(any())).thenReturn(List.of(broken, busy, fine));
+        when(runs.findUnsettled(any())).thenReturn(List.of(broken, busy, fine));
         doThrow(new IllegalArgumentException("Unknown condition")).when(engine).recover(broken);
         doThrow(new CannotAcquireLockException("busy")).when(engine).recover(busy);
 
