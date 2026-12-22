@@ -67,8 +67,8 @@ function Tokens() {
       )}
       {!data ? problem && <p role="alert">{problem}</p> : data.length > 0 && (
         <ul aria-label="Your tokens" className="divide-y divide-line rounded-md border border-line">{data.map((t) => (
-          <li key={t.id} className="flex items-center gap-2 px-3 py-1.5"><span className="min-w-0 flex-1 truncate">{t.name}</span>
-            <span className="text-muted">{t.lastUsedAt ? <>used <Time at={t.lastUsedAt} /></> : 'never used'}, {new Date(t.expiresAt) < new Date() ? 'expired' : 'ends'} <Time at={t.expiresAt} /></span>
+          <li key={t.id} className="flex items-center gap-2 px-3 py-1.5"><span className="min-w-0 flex-1"><span className="block break-words">{t.name}</span>
+            <span className="block text-muted">{t.lastUsedAt ? <>used <Time at={t.lastUsedAt} /></> : 'never used'}, {new Date(t.expiresAt) < new Date() ? 'expired' : 'ends'} <Time at={t.expiresAt} /></span></span>
             <Delete name={t.name} onDelete={() => void deleteToken(t.id).then(reload)} /></li>
         ))}</ul>
       )}
