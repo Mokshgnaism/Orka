@@ -23,7 +23,7 @@ import com.Orka.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mail.MailSendException;
-import org.springframework.mail.SimpleMailMessage;
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -56,6 +56,7 @@ class PersonalNotificationsTest {
 
     @BeforeEach
     void setUp() {
+        when(mail.createMimeMessage()).thenAnswer(call -> new MimeMessage((jakarta.mail.Session) null));
         when(notifications.save(any())).thenAnswer(call -> {
             StoredNotification n = call.getArgument(0);
             n.setId(UUID.randomUUID());
@@ -117,7 +118,7 @@ class PersonalNotificationsTest {
         assertThat(emailed()).containsExactly("ann", "carl");
         mailer.sendDue();
         mailer.sendDue();
-        verify(mail, times(2)).send(any(SimpleMailMessage.class));
+        verify(mail, times(2)).send(any(MimeMessage.class));
     }
 
     @Test
@@ -143,7 +144,7 @@ class PersonalNotificationsTest {
 
         assertThat(stored.values()).allMatch(n -> n.getReadAt() != null);
         mailer.sendDue();
-        verifyNoInteractions(mail);
+        verify(mail, never()).send(any(MimeMessage.class));
     }
 
     @Test
@@ -151,13 +152,13 @@ class PersonalNotificationsTest {
         service.taskWaiting(asking.getId());
         asking.setAnsweredAt(Instant.now());
         mailer.sendDue();
-        verifyNoInteractions(mail);
+        verify(mail, never()).send(any(MimeMessage.class));
         assertThat(stored.values()).allMatch(n -> n.getNextEmailAt() == null);
     }
 
     @Test
     void aFailedEmailIsTriedAgainLater() {
-        doThrow(new MailSendException("down")).when(mail).send(any(SimpleMailMessage.class));
+        doThrow(new MailSendException("down")).when(mail).send(any(MimeMessage.class));
         service.taskWaiting(asking.getId());
         mailer.sendDue();
         assertThat(stored.values()).filteredOn(n -> n.getEmailTo() != null)
@@ -185,7 +186,7 @@ class PersonalNotificationsTest {
     }
 
     @Test
-    void someoneWhoDoesNotAnswerIsRemindedThreeTimesAtMost() {
+    void someoneWhoDoesNotAnswerIsRemindedThreeTimesAtMost() throws Exception {
         service.taskWaiting(asking.getId());
         for (int day = 0; day < 6; day++) {
             mailer.sendDue();
@@ -194,9 +195,13 @@ class PersonalNotificationsTest {
                 n.setNextEmailAt(Instant.now().minusSeconds(1));
             });
         }
-        org.mockito.ArgumentCaptor<SimpleMailMessage> sent = org.mockito.ArgumentCaptor.forClass(SimpleMailMessage.class);
+        org.mockito.ArgumentCaptor<MimeMessage> sent = org.mockito.ArgumentCaptor.forClass(MimeMessage.class);
         long people = stored.values().stream().filter(n -> n.getEmailTo() != null).count();
         verify(mail, times((int) people * 4)).send(sent.capture());
-        assertThat(sent.getAllValues()).filteredOn(m -> m.getSubject().startsWith("Reminder: ")).hasSize((int) people * 3);
+        int reminders = 0;
+        for (MimeMessage message : sent.getAllValues()) {
+            if (message.getSubject().startsWith("Reminder: ")) reminders++;
+        }
+        assertThat(reminders).isEqualTo((int) people * 3);
     }
 }

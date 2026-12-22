@@ -4,7 +4,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
+import com.Orka.util.MailPage;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.mail.javamail.MimeMessageHelper;
+import java.util.List;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
@@ -20,18 +24,18 @@ public class CodeMailer {
     }
 
     public void send(String email, String code) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(email);
-        message.setSubject(code + " is your Orka code");
-        message.setText("""
-                Your code to sign in to Orka is
-
-                    %s
-
-                It works once, for the next 10 minutes. If you did not ask for it, ignore this email:
-                nobody can sign in without the code.
-                """.formatted(code));
+        String hint = "It works once, for the next 10 minutes. If you did not ask for it, ignore this email: nobody can sign in without the code.";
+        MimeMessage message = sender.createMimeMessage();
+        try {
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(from);
+            helper.setTo(email);
+            helper.setSubject(code + " is your Orka code");
+            helper.setText("Your code to sign in to Orka is\n\n    " + code + "\n\n" + hint + "\n",
+                    MailPage.html("Your code to sign in", List.of(), code, null, null, hint));
+        } catch (MessagingException e) {
+            throw new IllegalStateException("The email could not be written", e);
+        }
         try {
             sender.send(message);
         } catch (MailException e) {

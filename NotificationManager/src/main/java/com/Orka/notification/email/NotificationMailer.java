@@ -7,7 +7,11 @@ import com.Orka.repository.StoredNotificationRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
-import org.springframework.mail.SimpleMailMessage;
+import com.Orka.util.MailPage;
+import jakarta.mail.MessagingException;
+import jakarta.mail.internet.MimeMessage;
+import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -15,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** Sends the queued emails, again later when that fails, and not at all once the task is done. */
@@ -81,20 +86,30 @@ public class NotificationMailer {
     }
 
     /** No task data in here: email is not private. */
-    private SimpleMailMessage message(StoredNotification notification) {
-        SimpleMailMessage message = new SimpleMailMessage();
-        message.setFrom(from);
-        message.setTo(notification.getEmailTo());
-        // Names are typed by people; a line break in one must not reach the subject.
-        message.setSubject((notification.getReminders() > 0 ? "Reminder: " : "") + notification.getTitle().replaceAll("\\s+", " "));
-        message.setText("""
-                %s
-                %s
+    private MimeMessage message(StoredNotification notification) {
+        String title = notification.getTitle().replaceAll("\\s+", " ");
+        String detail = notification.getMessage() == null ? "" : notification.getMessage();
+        String url = orkaUrl + notification.getLink();
+        String footer = "You can turn these emails off in Orka's settings.";
+        boolean waiting = notification.getKind().equals(StoredNotification.TASK_WAITING);
+        MimeMessage message = sender.createMimeMessage();
+        try {
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setFrom(from);
+            helper.setTo(notification.getEmailTo());
+            // Names are typed by people; a line break in one must not reach the subject.
+            helper.setSubject((notification.getReminders() > 0 ? "Reminder: " : "") + title);
+            helper.setText("""
+                    %s
+                    %s
 
-                Open it in Orka: %s%s
+                    Open it in Orka: %s
 
-                You can turn these emails off in Orka's settings.
-                """.formatted(notification.getTitle(), notification.getMessage() == null ? "" : notification.getMessage(), orkaUrl, notification.getLink()));
+                    %s
+                    """.formatted(title, detail, url, footer), MailPage.html(title, List.of(detail), null, waiting ? "Open the task" : "Open the run", url, footer));
+        } catch (MessagingException e) {
+            throw new MailPreparationException(e);
+        }
         return message;
     }
 }
