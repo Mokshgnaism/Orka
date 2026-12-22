@@ -54,7 +54,7 @@ class ScriptRunnerRetryTest {
     private final ScriptCompletionService completion = mock(ScriptCompletionService.class);
     private final com.Orka.repository.SecretRepository secrets = mock(com.Orka.repository.SecretRepository.class);
     private final com.Orka.util.SecretBox box = new com.Orka.util.SecretBox("a key for tests that is long enough to be one");
-    private final ScriptRunner runner = new ScriptRunner(states, executions, docker, completion, new Direct(), new TransactionTemplate(mock(PlatformTransactionManager.class)), 2, secrets, box);
+    private final ScriptRunner runner = new ScriptRunner(states, executions, docker, completion, new Direct(), new TransactionTemplate(mock(PlatformTransactionManager.class)), 2, secrets, box, Duration.ofMillis(1));
     private final WorkflowRun run = new WorkflowRun();
     private final StateRun state = new StateRun();
     private final List<ScriptExecution> stored = new ArrayList<>();
@@ -114,6 +114,14 @@ class ScriptRunnerRetryTest {
         runner.run(job(2));
         verify(docker, times(3)).execute(any());
         verify(completion, times(1)).complete(argThat(job -> job.attempt() == 3), eq(FAILURE));
+    }
+
+    @Test
+    void waitsLongerBeforeEachRetryButNeverForLong() {
+        Duration first = Duration.ofSeconds(2);
+        assertThat(java.util.stream.IntStream.of(1, 2, 3, 7, 8, 9, 100).mapToLong(retry -> ScriptRunner.waitBefore(retry, first).toSeconds()))
+                .containsExactly(2L, 4L, 8L, 128L, 256L, 300L, 300L);
+        assertThat(ScriptRunner.waitBefore(100, Duration.ZERO)).isZero();
     }
 
     @Test

@@ -92,6 +92,20 @@ class DefinitionManagerServiceTest {
     }
 
     @Test
+    void publishingAgainMakesTheNextVersionWhateverNumberWasSent() {
+        WorkflowDefinition earlier = TestFixtures.persistedWorkflowDefinition();
+        earlier.setVersion(7);
+        when(workflowDefinitionRepository.findVersions(any(), any())).thenReturn(List.of(earlier));
+        ArgumentCaptor<WorkflowDefinition> saved = ArgumentCaptor.forClass(WorkflowDefinition.class);
+
+        definitionManagerService.createWorkflowDefinition(validRequest, new CapturingObserver<>());
+        definitionManagerService.createWorkflowDefinition(validRequest.toBuilder().setVersion(20).build(), new CapturingObserver<>());
+
+        verify(workflowDefinitionRepository, times(2)).save(saved.capture());
+        assertEquals(List.of(8, 20), saved.getAllValues().stream().map(WorkflowDefinition::getVersion).toList());
+    }
+
+    @Test
     void createWorkflowDefinition_onError_sendsInternalStatus() {
         when(workflowDefinitionRepository.save(any())).thenThrow(new RuntimeException("db down"));
         CapturingObserver<CreateWorkflowDefinitionResponse> observer = new CapturingObserver<>();

@@ -75,6 +75,11 @@ public class DefinitionManagerService {
             return;
         }
         try {
+            // Whoever publishes need not know how many versions there are.
+            workflowDefinitionRepository.findVersions(createdWorkflowDefinition.getCreatorName(), createdWorkflowDefinition.getName()).stream()
+                    .map(WorkflowDefinition::getVersion).filter(Objects::nonNull).max(Integer::compare)
+                    .filter(newest -> createdWorkflowDefinition.getVersion() == null || createdWorkflowDefinition.getVersion() <= newest)
+                    .ifPresent(newest -> createdWorkflowDefinition.setVersion(newest + 1));
             workflowDefinitionRepository.save(createdWorkflowDefinition);
 
             CreateWorkflowDefinitionResponse response =

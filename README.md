@@ -666,7 +666,7 @@ How a script runs:
 - `/orka` is mounted into the container. The state's input is in `/orka/input.json`, and the entry command is run with `sh` from `/orka/command.sh`, so the image must contain `sh`.
 - The script must write valid JSON to `/orka/output.json` and exit with code `0`. Anything else is a failed attempt.
 - `timeout` is in seconds. `0` or no value means 500 seconds. The container is stopped when the time is up.
-- `maxRetries` (0 to 100, default 0) is how many more times a failed script is run. Retries start immediately. Each attempt has its own `script_execution` row, and the task run's `retryCount` counts the retries.
+- `maxRetries` (0 to 100, default 0) is how many more times a failed script is run. The first retry waits 2 seconds (`ORKA_SCRIPT_RETRY_WAIT`), each further one twice as long, up to five minutes. Each attempt has its own `script_execution` row, and the task run's `retryCount` counts the retries.
 - When the last attempt fails, the task run becomes `FAILED`, unless a condition moves it to another state. Use a `stateFailed` condition to branch on the failure:
 
   ```json

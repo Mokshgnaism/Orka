@@ -15,8 +15,10 @@ import { Labelled } from './inputs';
 
 export async function openInBuilder(definition: Definition): Promise<void> {
   const doc = openSource(await definitionSource(definition.id));
-  useStore.getState().load({ ...doc, version: definition.version + 1 });
-  useStore.getState().notify(`Opened “${definition.name}”. Publish it to make the next version.`);
+  // Versions belong to whoever made the workflow.
+  const mine = !definition.createdBy || definition.createdBy === useSession.getState().user?.username;
+  useStore.getState().load({ ...doc, version: mine ? definition.version + 1 : 1 });
+  useStore.getState().notify(mine ? `Opened “${definition.name}”. Publish it to make the next version.` : `Opened a copy of “${definition.name}”. Published, it is a workflow of your own.`);
   navigate('/builder');
 }
 

@@ -52,6 +52,7 @@ orka:
     parallel: ${ORKA_SCRIPTS_PARALLEL:4} # more than this many wait for their turn
     memory: ${ORKA_SCRIPT_MEMORY:1g}
     cpus: ${ORKA_SCRIPT_CPUS:1}
+    retry-wait: ${ORKA_SCRIPT_RETRY_WAIT:2s} # before the first retry, then twice as long each time, up to five minutes
 
 logging:
   level:

@@ -27,7 +27,7 @@ public final class LiveOutput {
         stdout.append(text);
     }
 
-    void stderr(String text) {
+    public void stderr(String text) {
         stderr.append(text);
     }
 

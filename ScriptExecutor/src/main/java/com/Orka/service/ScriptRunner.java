@@ -42,6 +42,7 @@ public class ScriptRunner {
     static final Duration ABANDONED_AFTER = Duration.ofSeconds(60);
     /** A script abandoned longer than this is not run again: what it does may no longer be wanted. */
     static final Duration TOO_LATE_AFTER = Duration.ofHours(1);
+    static final Duration LONGEST_WAIT = Duration.ofMinutes(5);
     static final Duration FORGOTTEN_AFTER = Duration.ofDays(7);
     /** An attempt that takes this program down with it must not do so forever. */
     static final int MAX_LOST = 3;
@@ -56,13 +57,15 @@ public class ScriptRunner {
     private final SecretBox secretBox;
     /** Scripts beyond this many wait for their turn. */
     private final Semaphore turns;
+    private final Duration firstWait;
     /** What this program is running or about to run, by execution. */
     private final Map<UUID, ScriptJob> active = new ConcurrentHashMap<>();
 
     public ScriptRunner(StateRunRepository stateRunRepository, ScriptExecutionRepository scriptExecutionRepository,
                         DockerScriptExecutor dockerScriptExecutor, ScriptCompletionService scriptCompletionService,
                         ExecutorService executorService, TransactionTemplate transactions, @Value("${orka.script.parallel:4}") int parallel,
-                        SecretRepository secrets, SecretBox secretBox) {
+                        SecretRepository secrets, SecretBox secretBox, @Value("${orka.script.retry-wait:2s}") Duration firstWait) {
+        this.firstWait = firstWait;
         this.secrets = secrets;
         this.secretBox = secretBox;
         this.stateRunRepository = stateRunRepository;
@@ -153,11 +156,18 @@ public class ScriptRunner {
                 && taskRun.getCurrentStateRun() != null && taskRun.getCurrentStateRun().getId().equals(stateRun.getId());
     }
 
+    /** Twice as long each time: whatever a script depends on may need a moment to come back. */
+    static Duration waitBefore(int retry, Duration first) {
+        Duration wait = first.multipliedBy(1L << Math.min(retry - 1, 20));
+        return wait.compareTo(LONGEST_WAIT) > 0 ? LONGEST_WAIT : wait;
+    }
+
     /** Runs the script, again while it fails and has retries left. Only the last outcome is reported. */
     void run(ScriptJob job) {
         ScriptJob current = job;
         try {
             ScriptOutcome outcome = execute(current);
+            int retries = 0;
             while (outcome.failed() && current.canRetry() && isStillWanted(current)) {
                 log.warn("Script of state run {} failed on attempt {}: {}", current.stateRunId(), current.attempt(), outcome.error());
                 active.remove(current.executionId());
@@ -167,6 +177,9 @@ public class ScriptRunner {
                 }
                 current = next;
                 active.put(current.executionId(), current);
+                Duration wait = waitBefore(++retries, firstWait);
+                current.live().stderr("Waiting " + wait.toSeconds() + " seconds before this try\n");
+                Thread.sleep(wait);
                 outcome = execute(current);
             }
             scriptCompletionService.complete(current, outcome);
