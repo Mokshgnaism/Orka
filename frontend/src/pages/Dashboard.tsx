@@ -1,17 +1,26 @@
-import { runs, tasks, type Run } from '../api';
+import { definitions, isOver, runs, tasks, type Run } from '../api';
 import { useLive } from '../live';
-import { Link } from '../router';
-import { Empty, Loading, Mark, Page, Time } from '../ui/page';
+import { groupVersions } from '../model/workflows';
+import { Link, useParam } from '../router';
+import { Choices, Empty, Loading, Page, Time } from '../ui/page';
+import { STATUS, Square, runStatus, taskStatus, type StatusKey } from '../ui/status';
 import { TaskRow } from '../ui/TaskRow';
 
+const DAY = 86_400_000;
+const SPANS: Record<string, number> = { '': DAY, week: 7 * DAY, month: 30 * DAY, all: Infinity };
+
 export function Dashboard() {
-  const { data, problem } = useLive(async () => { const [r, t] = await Promise.all([runs(), tasks()]); return { runs: r, tasks: t }; });
+  const { data, problem } = useLive(async () => { const [r, t, d] = await Promise.all([runs(), tasks(), definitions()]); return { runs: r, tasks: t, workflows: groupVersions(d) }; });
+  const [span, setSpan] = useParam('time');
   if (!data) return <Page title="Dashboard"><Loading problem={problem} /></Page>;
   const mine = data.tasks.filter((t) => t.waitingForYou).sort((a, b) => a.waitingSince.localeCompare(b.waitingSince));
-  const count = (...status: Run['status'][]) => data.runs.filter((r) => status.includes(r.status)).length;
   const stopped = data.runs.filter((r) => r.status === 'FAILED');
-  const retried = data.tasks.filter((t) => t.retries > 0 && t.status === 'RUNNING');
-  const cancelled = data.tasks.filter((t) => t.status === 'CANCELLED');
+  const retried = data.tasks.filter((t) => t.retries > 0 && !isOver(t.runStatus));
+  const since = Date.now() - (SPANS[span] ?? DAY);
+  const recent = data.runs.filter((r) => Date.parse(r.startedAt) >= since);
+  const ids = new Set(recent.map((r) => r.id));
+  const scheduled = data.workflows.filter((w) => w.latest.cron && !w.latest.paused).length;
+  const Card = ({ to, status, n, word }: { to: string; status?: StatusKey; n: number; word: string }) => <Link to={to} className="flex min-w-36 flex-1 items-center gap-3 rounded-lg border border-line bg-surface px-4 py-3 hover:bg-sunken">{status && <Square status={status} size={22} />}<span><b className="block text-xl leading-6">{n}</b><span className="text-muted">{word}</span></span></Link>;
   return (
     <Page title={mine.length === 0 ? 'Nothing is waiting for you' : mine.length === 1 ? 'One task is waiting for you' : `${mine.length} tasks are waiting for you`}>
       {problem && <p role="alert" className="mb-4 font-medium">{problem}</p>}
@@ -24,35 +33,46 @@ export function Dashboard() {
         </Empty>
       ) : (
         <>
-          <h2 className="mb-2 mt-9 text-lg font-semibold">Workflow runs</h2>
-          <div className="flex flex-wrap gap-2">
-            {([['RUNNING', 'running', count('RUNNING', 'CREATED')], ['COMPLETED', 'completed', count('COMPLETED')], ['FAILED', 'stopped or failed', count('FAILED')]] as const).map(([status, word, n]) => (
-              <Link key={status} to={`/runs?status=${status}`} className="btn btn-line px-4! py-2.5!"><Mark status={status} /><b>{n}</b>{word}</Link>
-            ))}
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Card to="/runs?status=RUNNING" status="running" n={data.runs.filter((r) => !isOver(r.status)).length} word="runs going on" />
+            <Card to="/workflows?show=failed" status="failed" n={data.workflows.filter((w) => data.runs.find((r) => w.versions.some((v) => v.id === r.definition))?.status === 'FAILED').length} word="workflows whose last run failed" />
+            <Card to="/workflows?show=active" n={data.workflows.filter((w) => !w.latest.paused).length} word="active workflows" />
+            <Card to="/workflows" n={scheduled} word="on a schedule" />
           </div>
-          <div className="mt-9 grid gap-x-8 gap-y-9 lg:grid-cols-2">
+          <section aria-label="History" className="mt-8">
+            <div className="mb-2 flex flex-wrap items-center gap-3"><h2 className="text-base font-semibold">History</h2><Choices label="Time" value={span} onChange={setSpan} options={[['', '24 hours'], ['week', '7 days'], ['month', '30 days'], ['all', 'All']]} /></div>
+            <div className="grid gap-3 lg:grid-cols-2">
+              <Shares title="Runs" all={recent.map(runStatus)} keys={['completed', 'running', 'failed', 'cancelled']} />
+              <Shares title="Tasks" all={data.tasks.filter((t) => ids.has(t.run)).map(taskStatus)} keys={['completed', 'running', 'retrying', 'waiting', 'failed', 'cancelled', 'none', 'skipped']} />
+            </div>
+          </section>
+          <div className="mt-8 grid gap-x-6 gap-y-8 lg:grid-cols-2">
             <section aria-label="Stopped or failed">
-              <h2 className="mb-2 text-lg font-semibold">Stopped or failed lately</h2>
-              {stopped.length === 0 ? <Empty>No run has stopped or failed.</Empty> : (
-                <ul className="list">{stopped.slice(0, 5).map((r) => (
-                  <li key={r.id}><Link to={`/runs/${r.id}`} className="list-row items-start!">
-                    <span className="min-w-0 flex-1"><span className="block font-semibold">{r.name}</span><span className="block text-muted">{r.reason || 'It reached the point where it counts as failed.'}</span></span>
-                    <span className="text-muted"><Time at={r.completedAt} /></span>
-                  </Link></li>
-                ))}</ul>
-              )}
+              <h2 className="mb-2 text-base font-semibold">Stopped or failed lately</h2>
+              {stopped.length === 0 ? <Empty>No run has stopped or failed.</Empty> : <ul className="list">{stopped.slice(0, 5).map((r) => <RunRow key={r.id} run={r} />)}</ul>}
             </section>
             <section aria-label="Tasks to look at">
-              <h2 className="mb-2 text-lg font-semibold">Retried or cancelled tasks</h2>
-              {retried.length + cancelled.length === 0 ? <Empty>No task had to be retried or was cancelled.</Empty> : <ul className="list">{[...retried, ...cancelled].slice(0, 5).map((t) => <TaskRow key={t.id} task={t} />)}</ul>}
+              <h2 className="mb-2 text-base font-semibold">Tasks that needed a retry</h2>
+              {retried.length === 0 ? <Empty>No task of a current run had to be retried.</Empty> : <ul className="list">{retried.slice(0, 5).map((t) => <TaskRow key={t.id} task={t} />)}</ul>}
             </section>
           </div>
-          <h2 className="mb-2 mt-9 text-lg font-semibold">Latest</h2>
-          <ul className="list">{data.runs.slice(0, 5).map((r) => (
-            <li key={r.id}><Link to={`/runs/${r.id}`} className="list-row"><Mark status={r.status} /><span className="min-w-0 flex-1 truncate font-semibold">{r.name}</span><span className="text-muted"><Time at={r.startedAt} /></span></Link></li>
-          ))}</ul>
         </>
       )}
     </Page>
+  );
+}
+const RunRow = ({ run: r }: { run: Run }) => (
+  <li><Link to={`/runs/${r.id}`} className="list-row items-start!"><Square status={runStatus(r)} /><span className="min-w-0 flex-1"><span className="block font-semibold">{r.name}</span><span className="block text-muted">{r.reason || 'It reached the point where it counts as failed.'}</span></span><span className="text-muted"><Time at={r.completedAt || r.startedAt} /></span></Link></li>
+);
+
+/** One bar, divided by how things went. */
+function Shares({ title, all, keys }: { title: string; all: StatusKey[]; keys: StatusKey[] }) {
+  const parts = keys.map((key) => ({ key, n: all.filter((s) => s === key).length })).filter((p) => p.n > 0);
+  return (
+    <div className="rounded-lg border border-line bg-surface p-4">
+      <h3 className="mb-3 font-medium">{title} <span className="text-muted">{all.length}</span></h3>
+      <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-sunken" aria-hidden>{parts.map((p) => <span key={p.key} style={{ width: `${(p.n / all.length) * 100}%`, minWidth: 4, background: STATUS[p.key].color, opacity: p.key === 'none' || p.key === 'skipped' ? 0.45 : 1 }} />)}</div>
+      <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5">{parts.length === 0 ? <li className="text-muted">Nothing in this time.</li> : parts.map((p) => <li key={p.key} className="flex items-center gap-1.5"><Square status={p.key} size={15} /><b>{p.n}</b><span className="text-muted">{STATUS[p.key].word}</span></li>)}</ul>
+    </div>
   );
 }

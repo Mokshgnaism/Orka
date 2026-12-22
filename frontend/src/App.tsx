@@ -1,10 +1,10 @@
-import { Bell, Inbox, LayoutDashboard, ListChecks, Play, Settings as SettingsIcon, SquareDashed, SquarePen, Workflow, type LucideIcon } from 'lucide-react';
+import { Bell, Inbox, LayoutDashboard, ListChecks, Moon, Play, Settings as SettingsIcon, SquareDashed, SquarePen, Sun, Workflow, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import * as api from './api';
 import { listen, useLive } from './live';
 import { Dashboard } from './pages/Dashboard';
 import { Notifications } from './pages/Notifications';
-import { RunPage } from './pages/RunPage';
+import { WorkflowPage } from './pages/WorkflowPage';
 import { Runs } from './pages/Runs';
 import { Settings } from './pages/Settings';
 import { SignIn } from './pages/SignIn';
@@ -30,30 +30,30 @@ export function App() {
     : null;
 }
 
-/** `phone` items are the ones in the bar at the bottom of a small screen. */
-const PLACES: { to: string; name: string; icon: LucideIcon; phone?: boolean }[] = [
-  { to: '/', name: 'Dashboard', icon: LayoutDashboard, phone: true },
-  { to: '/tasks', name: 'Tasks', icon: Inbox, phone: true },
-  { to: '/runs', name: 'Workflow runs', icon: Play, phone: true },
-  { to: '/workflows', name: 'Workflows', icon: Workflow },
-  { to: '/task-definitions', name: 'Task definitions', icon: ListChecks },
-  { to: '/builder', name: 'Builder', icon: SquarePen },
-  { to: '/notifications', name: 'Notifications', icon: Bell, phone: true },
-  { to: '/settings', name: 'Settings', icon: SettingsIcon, phone: true },
+/** `phone` items are the ones in the bar at the bottom of a small screen. `short` fits under an icon. */
+const PLACES: { to: string; name: string; short: string; icon: LucideIcon; phone?: boolean }[] = [
+  { to: '/', name: 'Dashboard', short: 'Home', icon: LayoutDashboard, phone: true },
+  { to: '/workflows', name: 'Workflows', short: 'Workflows', icon: Workflow, phone: true },
+  { to: '/runs', name: 'Workflow runs', short: 'Runs', icon: Play },
+  { to: '/tasks', name: 'Tasks', short: 'Tasks', icon: Inbox, phone: true },
+  { to: '/task-definitions', name: 'Task definitions', short: 'Definitions', icon: ListChecks },
+  { to: '/builder', name: 'Builder', short: 'Builder', icon: SquarePen },
+  { to: '/notifications', name: 'Notifications', short: 'Alerts', icon: Bell, phone: true },
+  { to: '/settings', name: 'Settings', short: 'Settings', icon: SettingsIcon, phone: true },
 ];
 
-function Place({ to, name, icon: Icon, slim, here, count }: (typeof PLACES)[number] & { slim: boolean; here: boolean; count: number }) {
+function Place({ to, name, short, icon: Icon, here, count, slim }: (typeof PLACES)[number] & { here: boolean; count: number; slim?: boolean }) {
   return (
-    <Link to={to} className={`nav-item relative ${slim ? 'justify-center px-0!' : ''}`} aria-current={here ? 'page' : undefined} title={slim ? name : undefined}>
-      <Icon size={18} className="shrink-0" />
-      <span className={slim ? 'sr-only' : ''}>{name}</span>
-      {count > 0 && <span className={`count ${slim ? 'absolute right-0 top-0 min-w-4! px-1! leading-4!' : ''}`}>{count}</span>}
+    <Link to={to} className="rail-item" aria-label={count > 0 ? `${name}, ${count} new` : name} title={name} aria-current={here ? 'page' : undefined}>
+      <Icon size={20} className="shrink-0" />{!slim && <span>{short}</span>}
+      {count > 0 && <span className="count absolute top-0.5 right-0.5 min-w-4! px-1! leading-4!">{count > 99 ? '99+' : count}</span>}
     </Link>
   );
 }
 
 function Shell() {
   const { pathname } = useLocation();
+  const { theme, toggleTheme } = useStore();
   const user = useSession((s) => s.user)!;
   const [, page = '', id = ''] = pathname.split('/');
   useEffect(listen, []);
@@ -63,27 +63,21 @@ function Shell() {
   const here = (to: string) => (to === '/' ? page === '' : `/${page}` === to);
   // The builder needs the width, so there the menu shows only its icons.
   const slim = page === 'builder';
-
   return (
     <div className="flex h-full flex-col md:flex-row">
-      <nav aria-label="Main" className={`hidden shrink-0 flex-col gap-0.5 border-r border-line bg-surface p-2.5 md:flex ${slim ? 'w-14' : 'w-54'}`}>
-        <Link to="/" className={`mb-3 mt-1 flex items-center gap-2 text-xl font-bold ${slim ? 'justify-center' : 'px-2.5'}`} style={{ fontStretch: '80%' }} aria-label="Orka">
-          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="10" fill="currentColor" /><circle cx="10" cy="10" r="3.6" fill="var(--surface)" /></svg>{!slim && 'Orka'}
-        </Link>
-        {PLACES.map((p) => <Place key={p.to} {...p} slim={slim} here={here(p.to)} count={count(p.to)} />)}
-        {!slim && <p className="mt-auto truncate px-2.5 pb-1 text-muted" title={user.email}>{user.username}</p>}
+      <nav aria-label="Main" className={`hidden shrink-0 flex-col gap-1 overflow-y-auto border-r border-line bg-surface p-1.5 md:flex ${slim ? 'w-14' : 'w-[84px]'}`}>
+        <Link to="/" className="mt-1.5 mb-2 grid justify-items-center" aria-label="Orka"><svg width="30" height="30" viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="10" fill="var(--accent)" /><circle cx="10" cy="10" r="3.6" fill="var(--surface)" /></svg></Link>
+        {PLACES.map((p) => <Place key={p.to} {...p} here={here(p.to)} count={count(p.to)} slim={slim} />)}
+        <button type="button" className="rail-item mt-auto" aria-label={theme === 'dark' ? 'Light colours' : 'Dark colours'} title={theme === 'dark' ? 'Light colours' : 'Dark colours'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}</button>
+        <p className="truncate px-1 pb-1 text-center text-xs text-muted" title={`${user.username}, ${user.email}`}>{user.username}</p>
       </nav>
       <div className="flex min-h-0 min-w-0 flex-1">
-        {page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <RunPage key={id} id={id} /> : <Runs />)
-          : page === 'workflows' ? <Workflows /> : page === 'task-definitions' ? <TaskDefinitions /> : page === 'notifications' ? <Notifications /> : page === 'settings' ? <Settings />
-            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="underline">Go to the dashboard</Link></p></Page>}
+        {page === '' ? <Dashboard /> : page === 'tasks' ? (id ? <TaskPage key={id} id={id} /> : <Tasks />) : page === 'runs' ? (id ? <WorkflowPage run={id} /> : <Runs />)
+          : page === 'workflows' ? (id ? <WorkflowPage definition={id} /> : <Workflows />) : page === 'task-definitions' ? <TaskDefinitions /> : page === 'notifications' ? <Notifications /> : page === 'settings' ? <Settings />
+            : page === 'builder' ? <BuilderPage /> : <Page title="Nothing here"><p>This page does not exist. <Link to="/" className="link">Go to the dashboard</Link></p></Page>}
       </div>
-      <nav aria-label="Main, small" className="flex shrink-0 justify-around border-t border-line bg-surface p-1.5 md:hidden">
-        {PLACES.filter((p) => p.phone).map(({ to, name, icon: Icon }) => (
-          <Link key={to} to={to} className="nav-item relative p-3!" aria-label={name} aria-current={here(to) ? 'page' : undefined}>
-            <Icon size={20} />{count(to) > 0 && <span className="count absolute right-0.5 top-0.5 min-w-4! px-1! leading-4!">{count(to)}</span>}
-          </Link>
-        ))}
+      <nav aria-label="Main, small" className="flex shrink-0 justify-around border-t border-line bg-surface p-1 md:hidden">
+        {PLACES.filter((p) => p.phone).map((p) => <Place key={p.to} {...p} here={here(p.to)} count={count(p.to)} />)}
       </nav>
     </div>
   );

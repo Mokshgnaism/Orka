@@ -32,8 +32,10 @@ spring:
       channels:
         definition-manager:
           address: ${DM_ADDRESS:static://localhost:9090}
+          max-inbound-message-size: 64MB # lists grow past the usual 4 MB
         run-manager:
           address: ${RM_ADDRESS:static://localhost:7070}
+          max-inbound-message-size: 64MB # lists grow past the usual 4 MB
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
     username: ${PG_USER:postgres}

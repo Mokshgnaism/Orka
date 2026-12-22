@@ -2,42 +2,58 @@
 @import '@xyflow/react/dist/base.css';
 @import '@fontsource-variable/instrument-sans/standard.css';
 
-/* Only wires carry colour. Everything else is ink on slate, so a glance shows what depends on what. */
+/* Two things carry colour: the state something is in (always with its own icon), and what a wire checks. */
 :root {
-  --paper: #e8edf1; --surface: #ffffff; --sunken: #f3f6f8; --region: #f7f9fbcc; --ink: #14283a; --muted: #566878; --line: #c5d0d9; --on-ink: #ffffff;
+  --paper: #f3f5f8; --surface: #ffffff; --sunken: #edf1f5; --region: #ffffffb0; --ink: #1b2733; --muted: #586776; --line: #d5dde5; --on-ink: #ffffff;
+  --accent: #0a5fc2; --on-accent: #ffffff;
+  --completed: #1c8f47; --running: #0b8fae; --waiting: #7d4fd6; --failed: #d3303b; --retrying: #b87a00; --cancelled: #b5527f; --idle: #8795a3;
   --wire-in: #d42a38; --wire-output: #1b62cf; --wire-input: #0b7a50; --wire-failed: #bd6200; --wire-variable: #7637c9;
   color-scheme: light;
 }
 :root[data-theme='dark'] {
-  --paper: #0f1b26; --surface: #1b2b39; --sunken: #15232f; --region: #162531cc; --ink: #e4ecf2; --muted: #9bafbe; --line: #35495a; --on-ink: #0f1b26;
+  --paper: #0d1520; --surface: #15202c; --sunken: #1e2b39; --region: #15202cb0; --ink: #e5ecf3; --muted: #97a8b8; --line: #2d3c4c; --on-ink: #0d1520;
+  --accent: #62a8ff; --on-accent: #07131f;
+  --completed: #43c477; --running: #37bddb; --waiting: #a98bf5; --failed: #ff6f78; --retrying: #eab040; --cancelled: #e58db4; --idle: #74859a;
   --wire-in: #ff7077; --wire-output: #74abff; --wire-input: #4fc78e; --wire-failed: #f3a24a; --wire-variable: #bd9bff;
   color-scheme: dark;
 }
+:root { --wire-open: color-mix(in srgb, var(--muted) 48%, var(--paper)); }
 @theme inline {
   --color-paper: var(--paper); --color-surface: var(--surface); --color-sunken: var(--sunken); --color-ink: var(--ink);
-  --color-muted: var(--muted); --color-line: var(--line); --color-on-ink: var(--on-ink);
+  --color-muted: var(--muted); --color-line: var(--line); --color-on-ink: var(--on-ink); --color-accent: var(--accent); --color-on-accent: var(--on-accent);
   --font-sans: 'Instrument Sans Variable', 'Segoe UI', sans-serif;
 }
 
 @layer base {
   html, body, #root { height: 100%; }
   body { background: var(--paper); color: var(--ink); font-family: var(--font-sans); font-size: 14px; line-height: 1.45; }
-  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   button:not(:disabled), summary, select { cursor: pointer; }
 }
 
 @layer components {
   .field { @apply w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-ink placeholder:text-muted; }
-  .field:focus { outline: 2px solid var(--ink); outline-offset: -1px; }
+  .field:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 font-medium hover:bg-sunken disabled:opacity-40; }
-  .nav-item { @apply flex items-center gap-2.5 rounded-md px-2.5 py-2 font-medium hover:bg-sunken; }
-  .nav-item[aria-current='page'] { @apply bg-ink text-on-ink; }
-  .count { @apply ml-auto min-w-5 rounded-full bg-ink px-1.5 text-center text-xs leading-5 font-semibold text-on-ink; }
-  .nav-item[aria-current='page'] .count { @apply bg-on-ink text-ink; }
+  .rail-item { @apply relative flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-xs font-medium text-muted hover:bg-sunken hover:text-ink; }
+  .rail-item[aria-current='page'] { @apply text-accent; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .count { @apply min-w-5 rounded-full px-1.5 text-center text-xs leading-5 font-semibold; background: var(--waiting); color: var(--on-ink); }
+  .link { @apply text-accent hover:underline; }
+  .tab { @apply -mb-px border-b-2 border-transparent px-3 py-2 font-medium whitespace-nowrap text-muted hover:text-ink; }
+  .tab[aria-selected='true'] { @apply border-accent text-ink; }
+  .badge { @apply inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[13px] font-medium whitespace-nowrap; background: color-mix(in srgb, var(--s) 15%, var(--surface)); }
+  .square { @apply inline-grid shrink-0 place-items-center; background: var(--s); color: var(--surface); border-radius: 3px; }
+  .square[data-status='none'], .square[data-status='skipped'] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--idle); }
+  .table { @apply w-full text-left; }
+  .table th { @apply border-b border-line px-4 py-2 font-medium whitespace-nowrap text-muted; }
+  .table td { @apply border-b border-line px-4 py-2.5; }
+  .table tr:last-child td { @apply border-b-0; }
+  .panel { @apply overflow-x-auto rounded-lg border border-line bg-surface; }
   .list { @apply divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface; }
   .list-row { @apply flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunken; }
   .btn-line { @apply border border-line bg-surface; }
-  .btn-ink { @apply bg-ink text-on-ink hover:bg-ink hover:opacity-90; }
+  .btn-ink { @apply bg-accent text-on-accent hover:bg-accent hover:opacity-90; }
+  .btn-danger { @apply border border-line bg-surface; color: var(--failed); }
 }
 
 /* ---- canvas ---- */
@@ -64,9 +80,16 @@
 .selected > .state, .selected > .gate, .selected > .variable, .selected > .end { outline: 3px solid color-mix(in srgb, var(--ink) 30%, transparent); outline-offset: 3px; }
 .state-name { font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state-note { font-size: 12px; color: var(--muted); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-stretch: 90%; }
-/* Where a run is now. */
-.state[data-live='true'] { background: var(--ink); color: var(--on-ink); }
-.state[data-live='true'] .state-note { color: inherit; opacity: .8; }
+/* In a run: how each state went. */
+.canvas-view .state { border-color: var(--wire-open); color: var(--muted); box-shadow: none; }
+.canvas-view .state[data-status] { border-color: var(--s); color: var(--ink); background: color-mix(in srgb, var(--s) 12%, var(--surface)); }
+.canvas-view .state[data-live='true'] { outline: 3px solid color-mix(in srgb, var(--s) 45%, transparent); outline-offset: 2px; }
+.canvas-view .react-flow__handle { opacity: 0; }
+.canvas-view .start-flag { background: var(--muted); }
+.canvas-view .gate, .canvas-view .end { background: var(--muted); color: var(--surface); }
+.canvas-view .end[data-end='failed'] { background: var(--surface); color: var(--muted); border-color: var(--line); }
+.canvas-view .end[data-reached='true'] { background: var(--s); color: var(--surface); border-color: var(--s); }
+.canvas-view .task[data-picked='true'] { border-color: var(--accent); border-width: 2.5px; }
 .start-flag { position: absolute; left: 10px; top: -13px; display: flex; gap: 4px; align-items: center; background: var(--ink); color: var(--on-ink); border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 600; }
 
 .gate { width: 100%; height: 100%; border-radius: 50%; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; font-weight: 700; font-size: 13px; font-stretch: 85%; }
@@ -84,7 +107,12 @@
 .wire-label[data-selected='true'] { box-shadow: 0 0 0 2.5px currentColor; }
 
 /* A run is only looked at. */
-.canvas-view .wire-label { pointer-events: none; }
-.canvas-view .react-flow__node { cursor: default; }
+.canvas-view .wire-label { pointer-events: none; font-weight: 500; }
+.canvas-view .wire-label > span { color: var(--muted); }
+.react-flow__minimap { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; margin: 12px; }
+.canvas-view .react-flow__node { cursor: pointer; }
 
+
+@keyframes spin { to { transform: rotate(360deg); } }
+.turning { animation: spin 1.6s linear infinite; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

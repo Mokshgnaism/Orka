@@ -7,6 +7,11 @@ spring:
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
 
     producer:
+      properties:
+        # Do not keep people waiting while Kafka is down: what was not announced is found again later.
+        max.block.ms: 4000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
 

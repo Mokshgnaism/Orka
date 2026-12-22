@@ -48,7 +48,7 @@ export function SignIn() {
       <main className="flex flex-col justify-center bg-surface px-6 py-10 sm:px-14">
         <div className="mx-auto w-full max-w-88">
           <p className="mb-10 flex items-center gap-2.5 text-2xl font-bold" style={{ fontStretch: '80%' }}>
-            <svg width="26" height="26" viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="10" fill="currentColor" /><circle cx="10" cy="10" r="3.6" fill="var(--surface)" /></svg>Orka
+            <svg width="26" height="26" viewBox="0 0 20 20" aria-hidden><circle cx="10" cy="10" r="10" fill="var(--accent)" /><circle cx="10" cy="10" r="3.6" fill="var(--surface)" /></svg>Orka
           </p>
           <form ref={form} key={step} onSubmit={submit} className="space-y-4">
             <h1 className="text-2xl font-semibold" style={{ fontStretch: '90%' }}>{{ email: 'Sign in', code: 'Enter your code', username: 'Choose a username' }[step]}</h1>

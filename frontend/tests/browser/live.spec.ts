@@ -62,9 +62,9 @@ test('someone else is emailed, answers, and a run with nowhere to go stops and s
   await boss.getByLabel('Workflow name').fill(name);
   await expect(boss.getByRole('button', { name: /to check/ })).toBeVisible();
   await boss.getByRole('button', { name: 'Publish' }).click();
-  await expect(boss.getByText('Published')).toBeVisible();
+  await expect(boss.getByText('Published “')).toBeVisible();
   await boss.goto('/workflows');
-  await boss.getByRole('listitem', { name }).getByRole('button', { name: 'Start' }).click();
+  await boss.getByRole('row', { name }).getByRole('button', { name: `Start ${name}` }).click();
   await boss.getByRole('dialog').getByLabel('Approval').fill(workerName);
   await boss.getByRole('dialog').getByRole('button', { name: 'Start' }).click();
   await expect(boss.getByRole('complementary', { name: 'Run' })).toContainText('Ask manager');
@@ -82,7 +82,15 @@ test('someone else is emailed, answers, and a run with nowhere to go stops and s
   await boss.screenshot({ path: 'test-results/live-stopped.png' });
   const mail = await newest(request, `${bossName}@orka.test`, /stopped before its end/);
   expect(mail.Text).toContain('no condition leads on from there');
-  // The task may be seen by its assignee only; a stranger is told nothing.
+  await boss.getByRole('button', { name: 'Ask again' }).click();
+  await boss.getByLabel('Approve this purchase?').selectOption('true');
+  await boss.getByRole('button', { name: 'Send answer' }).click();
+  await expect(boss.getByRole('complementary', { name: 'Run' }).getByRole('status').first()).toHaveText('Completed', { timeout: 25_000 });
+  await boss.getByRole('tab', { name: 'Timeline' }).click();
+  await boss.screenshot({ path: 'test-results/live-timeline.png' });
+  await boss.goto(`${boss.url().split('?')[0]}?task=Order&tab=logs`);
+  await expect(boss.getByLabel('Log', { exact: true })).toBeVisible();
+  await boss.screenshot({ path: 'test-results/live-log.png' });
   await boss.goto('/settings');
   await boss.getByRole('button', { name: 'Sign out' }).click();
   await expect(boss.getByRole('heading', { name: 'Sign in' })).toBeVisible();

@@ -1,75 +1,60 @@
-import { Play, SquarePen, X } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { definitions, definitionSource, startRun, type Definition } from '../api';
+import { CalendarClock, Play, SquarePen } from 'lucide-react';
+import { useState } from 'react';
+import { definitions, isOver, runs as loadRuns, type Definition } from '../api';
 import { useLive } from '../live';
-import { openSource } from '../model/source';
 import { emptyDoc } from '../model/types';
-import { navigate, useParam } from '../router';
-import { useSession } from '../session';
+import { groupVersions, runsOf } from '../model/workflows';
+import { Link, navigate, useParam } from '../router';
 import { useStore } from '../store';
-import { Labelled } from '../ui/inputs';
-import { Empty, Loading, Page, Time } from '../ui/page';
+import { RunBars } from '../ui/Grid';
+import { Choices, Empty, Loading, Page, Time, moment } from '../ui/page';
+import { Badge, runStatus, runWord } from '../ui/status';
+import { PauseSwitch, ScheduleDialog, StartDialog, openInBuilder, scheduleText } from '../ui/WorkflowActions';
 
-export async function openInBuilder(definition: Definition): Promise<void> {
-  const doc = openSource(await definitionSource(definition.id));
-  useStore.getState().load({ ...doc, version: definition.version + 1 });
-  useStore.getState().notify(`Opened “${definition.name}”. Undo brings back what you had before.`);
-  navigate('/builder');
-}
-
+/** Every workflow you can see, one row for all versions of it, with how its last runs went. */
 export function Workflows() {
-  const { data, problem } = useLive(definitions);
+  const { data, problem, reload } = useLive(async () => { const [d, r] = await Promise.all([definitions(), loadRuns()]); return { definitions: d, runs: r }; });
   const [search, setSearch] = useParam('q');
-  const [starting, setStarting] = useState<Definition | null>(null);
+  const [show, setShow] = useParam('show');
+  const [open, setOpen] = useState<{ what: 'start' | 'schedule'; definition: Definition } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const list = data?.filter((d) => `${d.name} ${d.createdBy}`.toLowerCase().includes(search.toLowerCase()))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.name.localeCompare(b.name) || b.version - a.version);
+  const all = (data ? groupVersions(data.definitions) : []).map((workflow) => ({ workflow, d: workflow.latest, runs: runsOf(workflow, data!.runs) }));
+  const passes = ({ d, runs }: (typeof all)[number]) => (show === 'active' ? !d.paused : show === 'paused' ? d.paused : show === 'running' ? runs.some((r) => !isOver(r.status)) : show === 'failed' ? runs[0]?.status === 'FAILED' : true);
+  const list = all.filter(passes).filter(({ d }) => `${d.name} ${d.createdBy} ${d.description}`.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => (b.runs[0]?.startedAt ?? b.d.createdAt).localeCompare(a.runs[0]?.startedAt ?? a.d.createdAt) || a.d.name.localeCompare(b.d.name));
   const fresh = () => { useStore.getState().load(emptyDoc()); useStore.getState().notify('A new workflow. Undo brings back what you had before.'); navigate('/builder'); };
   return (
     <Page title="Workflows" actions={<button type="button" className="btn btn-ink" onClick={fresh}>New workflow</button>}>
-      <input className="field mb-4 w-60!" type="search" aria-label="Search workflows" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+      <div className="mb-4 flex flex-wrap gap-3">
+        <Choices label="Which workflows" value={show} onChange={setShow} options={[['', 'All'], ['active', 'Active'], ['paused', 'Paused'], ['running', 'Running'], ['failed', 'Last run failed']]} />
+        <input className="field w-60!" type="search" aria-label="Search workflows" placeholder="Search" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </div>
       {message && <p role="alert" className="mb-4 font-medium">{message}</p>}
-      {!list ? <Loading problem={problem} /> : list.length === 0 ? <Empty>{search ? 'No workflow matches your search.' : 'No workflows yet. Draw one in the builder and publish it.'}</Empty> : (
-        <ul className="list">
-          {list.map((d) => (
-            <li key={d.id} aria-label={d.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-              <span className="min-w-48 flex-1"><span className="block font-semibold">{d.name}{d.version > 0 && <span className="ml-2 font-normal text-muted">version {d.version}</span>}</span>
-                <span className="block text-muted">{d.tasks.length} {d.tasks.length === 1 ? 'task' : 'tasks'}{d.createdBy ? `, by ${d.createdBy}` : ''} <Time at={d.createdAt} /></span></span>
-              <button type="button" className="btn btn-line" disabled={!d.openable} title={d.openable ? undefined : 'Published before Orka kept drawings, so it cannot be opened'} onClick={() => void openInBuilder(d).catch((e: Error) => setMessage(e.message))}><SquarePen size={15} />Open</button>
-              <button type="button" className="btn btn-line" onClick={() => setStarting(d)}><Play size={15} />Start</button>
-            </li>
-          ))}
-        </ul>
+      {!data ? <Loading problem={problem} /> : list.length === 0 ? <Empty>{search || show ? 'No workflow matches.' : 'No workflows yet. Draw one in the builder and publish it.'}</Empty> : (
+        <div className="panel">
+          <table className="table">
+            <thead><tr><th><span className="sr-only">Active</span></th><th>Workflow</th><th>Schedule</th><th>Last run</th><th className="hidden md:table-cell">Next run</th><th className="hidden lg:table-cell">Recent runs</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {list.map(({ workflow, d, runs }) => (
+                <tr key={workflow.key} aria-label={d.name} className="hover:bg-sunken">
+                  <td className="w-0 pr-0!"><PauseSwitch definition={d} onChanged={(p) => { setMessage(p ?? null); reload(); }} /></td>
+                  <td><Link to={`/workflows/${d.id}`} className="link font-semibold">{d.name}</Link><span className="block text-[13px] text-muted">{d.tasks.length} {d.tasks.length === 1 ? 'task' : 'tasks'}{d.version > 1 ? `, version ${d.version}` : ''}{d.createdBy ? `, by ${d.createdBy}` : ''}</span></td>
+                  <td><button type="button" className="btn -mx-2.5 font-normal!" disabled={!d.manageable} onClick={() => setOpen({ what: 'schedule', definition: d })}><CalendarClock size={15} className="text-muted" />{scheduleText(d)}</button></td>
+                  <td>{runs[0] ? <Link to={`/runs/${runs[0].id}`} className="inline-flex flex-wrap items-center gap-x-2 gap-y-1"><Badge status={runStatus(runs[0])}>{runWord(runs[0])}</Badge><span className="text-muted"><Time at={runs[0].startedAt} /></span></Link> : <span className="text-muted">Never</span>}</td>
+                  <td className="hidden whitespace-nowrap md:table-cell">{d.nextRunAt ? moment(d.nextRunAt) : <span className="text-muted">{d.paused ? 'Paused' : ''}</span>}</td>
+                  <td className="hidden lg:table-cell"><RunBars runs={runs.slice(0, 14).toReversed()} /></td>
+                  <td className="w-0"><span className="flex justify-end gap-1">
+                    <button type="button" className="btn p-2" aria-label={`Edit ${d.name}`} title="Open in the builder" disabled={!d.openable} onClick={() => void openInBuilder(d).catch((e: Error) => setMessage(e.message))}><SquarePen size={16} /></button>
+                    <button type="button" className="btn p-2" aria-label={`Start ${d.name}`} title={d.paused ? 'It is paused' : 'Start'} disabled={d.paused || !d.startable} onClick={() => setOpen({ what: 'start', definition: d })}><Play size={16} /></button>
+                  </span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
-      {starting && <StartDialog definition={starting} onClose={() => setStarting(null)} />}
+      {open?.what === 'start' && <StartDialog definition={open.definition} onClose={() => setOpen(null)} />}
+      {open?.what === 'schedule' && <ScheduleDialog definition={open.definition} onClose={() => setOpen(null)} onChanged={reload} />}
     </Page>
-  );
-}
-
-function StartDialog({ definition, onClose }: { definition: Definition; onClose: () => void }) {
-  const me = useSession((s) => s.user)!.username;
-  const [message, setMessage] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => { dialog.current?.showModal(); }, []);
-  const submit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    setBusy(true); setMessage(null);
-    try {
-      const people = Object.fromEntries(definition.tasks.map((task, i) => [task, String(form.get(`task${i}`) ?? '').split(/[\s,]+/).filter(Boolean)]));
-      navigate(`/runs/${await startRun(definition.id, people)}`);
-    } catch (error) { setMessage((error as Error).message); setBusy(false); }
-  };
-  return (
-    <dialog ref={dialog} aria-label={`Start ${definition.name}`} onClose={onClose} className="m-auto max-h-[90vh] w-[min(28rem,92vw)] rounded-xl border border-line bg-surface p-5 text-ink backdrop:bg-black/40">
-      <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        <div className="flex items-center"><h2 className="text-lg font-semibold">Start “{definition.name}”</h2><button type="button" className="btn ml-auto p-1.5" aria-label="Close" onClick={onClose}><X size={17} /></button></div>
-        <p className="text-muted">Who does each task? Give usernames, separated by commas. They get an email when it is their turn. You can answer every task yourself too.</p>
-        {definition.tasks.map((task, i) => <Labelled key={task} label={task}><input className="field" name={`task${i}`} defaultValue={me} autoCapitalize="none" /></Labelled>)}
-        {message && <p role="alert" className="font-medium">{message}</p>}
-        <button type="submit" className="btn btn-ink" disabled={busy}><Play size={15} />Start</button>
-      </form>
-    </dialog>
   );
 }

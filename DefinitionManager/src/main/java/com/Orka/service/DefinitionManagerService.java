@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.UUID;
 import com.Orka.apiContract.generated.*;
 import com.Orka.assembler.WorkflowDefinitionAssembler;
+import com.Orka.assembler.WorkflowDefinitionExporter;
 import com.Orka.authorization.Action;
 import com.Orka.authorization.AuthorizationDtoMapper;
 import com.Orka.authorization.AuthorizationService;
@@ -123,7 +124,7 @@ public class DefinitionManagerService {
                 Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException());
         return GetWorkflowDefinitionResponse.newBuilder()
                 .setDefinition(convertToDTO(definition, request.getUsername()))
-                .setSource(Objects.toString(definition.getSource(), ""))
+                .setSource(definition.getSource() != null ? definition.getSource() : source(WorkflowDefinitionExporter.export(definition)))
                 .build();
     }
 
@@ -167,7 +168,7 @@ public class DefinitionManagerService {
                 .setCreatedBy(Objects.toString(workflowDefinition.getCreatorName(), ""))
                 .setVersion(Objects.requireNonNullElse(workflowDefinition.getVersion(), 0))
                 .setCreatedAt(Objects.toString(workflowDefinition.getCreatedAt(), ""))
-                .setOpenable(workflowDefinition.getSource() != null)
+                .setOpenable(workflowDefinition.getSource() != null || workflowDefinition.getStartState() != null)
                 .setNumberOfTasks(workflowDefinition.getTasks() == null ? 0 : workflowDefinition.getTasks().size());
         if (workflowDefinition.getTasks() != null) {
             workflowDefinition.getTasks().forEach(task -> builder.addTaskNames(Objects.toString(task.getName(), "")));

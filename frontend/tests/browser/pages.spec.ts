@@ -6,26 +6,46 @@ import { ANN, expect, fakeOrka, test } from './orka';
 const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 const REASON = 'Task "Approval" stopped at "Ask manager": no condition leads on from there.';
 const RUNS = [
-  { id: 'r1', workflowDefinitionId: 'd1', workflowDefinitionName: 'Purchase approval', status: 'RUNNING', startedBy: 'ann', startedAt: minutesAgo(5), numberOfTasks: 2 },
-  { id: 'r2', workflowDefinitionId: 'd1', workflowDefinitionName: 'Purchase approval', status: 'FAILED', statusReason: REASON, startedBy: 'bob', startedAt: minutesAgo(90), completedAt: minutesAgo(80), numberOfTasks: 2 },
-  { id: 'r3', workflowDefinitionId: 'd1', workflowDefinitionName: 'Onboarding', status: 'COMPLETED', startedBy: 'ann', startedAt: minutesAgo(3000), completedAt: minutesAgo(2990), numberOfTasks: 4 },
+  { id: 'r1', workflowDefinitionId: 'd1', workflowDefinitionName: 'Purchase approval', status: 'RUNNING', startedBy: 'ann', startedAt: minutesAgo(5), numberOfTasks: 2, controllable: true, variables: { limit: 5 } },
+  { id: 'r2', workflowDefinitionId: 'd1', workflowDefinitionName: 'Purchase approval', status: 'FAILED', statusReason: REASON, startedBy: 'bob', startedAt: minutesAgo(90), completedAt: minutesAgo(80), numberOfTasks: 2, controllable: true },
+  { id: 'r3', workflowDefinitionId: 'd2', workflowDefinitionName: 'Onboarding', status: 'COMPLETED', startedBy: 'ann', startedAt: minutesAgo(3000), completedAt: minutesAgo(2990), numberOfTasks: 1 },
+  ...Array.from({ length: 12 }, (_, i) => ({ id: `h${i}`, workflowDefinitionId: 'd1', workflowDefinitionName: 'Purchase approval', status: i % 5 === 3 ? 'CANCELLED' : i % 4 === 2 ? 'FAILED' : 'COMPLETED', startedBy: 'ann', scheduled: i % 3 === 0, startedAt: minutesAgo(200 + i * 60), completedAt: minutesAgo(195 + i * 60 - (i * 7) % 60), numberOfTasks: 2 })),
 ];
 const WAITING = {
   id: 't1', taskDefinitionName: 'Approval', currentStateDefinitionName: 'Ask manager', currentInternalState: 'WAITING_FOR_INPUT', status: 'RUNNING', startedAt: minutesAgo(5),
   workflowRunId: 'r1', workflowDefinitionName: 'Purchase approval', workflowRunStatus: 'RUNNING', waitingForYou: true, waitingSince: minutesAgo(5),
 };
 const ORDER = { id: 't2', taskDefinitionName: 'Order', status: 'READY', workflowRunId: 'r1', workflowDefinitionName: 'Purchase approval', workflowRunStatus: 'RUNNING' };
-const RETRIED = { ...ORDER, id: 't3', taskDefinitionName: 'Send invoice', currentStateDefinitionName: 'Send', status: 'RUNNING', retryCount: 2, startedAt: minutesAgo(9) };
+const RETRIED = { ...ORDER, id: 't3', workflowRunId: 'r9', taskDefinitionName: 'Send invoice', currentStateDefinitionName: 'Send', status: 'RUNNING', retryCount: 2, startedAt: minutesAgo(9) };
+const HALTED = { ...WAITING, id: 't4', workflowRunId: 'r2', waitingForYou: false, waitingSince: '', workflowRunStatus: 'FAILED', retryable: true };
+const OLD = RUNS.slice(3).flatMap((r) => [
+  { ...ORDER, id: `${r.id}a`, taskDefinitionName: 'Approval', currentStateDefinitionName: 'Approved', currentInternalState: 'COMPLETED', status: r.status === 'CANCELLED' ? 'CANCELLED' : 'COMPLETED', workflowRunId: r.id, workflowRunStatus: r.status, startedAt: r.startedAt },
+  { ...ORDER, id: `${r.id}b`, ...(r.status === 'CANCELLED' ? {} : { currentStateDefinitionName: r.status === 'FAILED' ? 'Place order' : 'Ordered', status: r.status }), workflowRunId: r.id, workflowRunStatus: r.status, startedAt: r.startedAt },
+]);
 const doc = approvalExample();
 const STATE = { stateRunId: 's1', inputSchema: doc.states[0].inputSchema, inputValue: { amount: 120, note: 'from the form before' } };
+const EVENTS = [
+  { kind: 'STOPPED', at: minutesAgo(80), message: REASON }, { kind: 'ANSWERED', at: minutesAgo(80), taskName: 'Approval', stateName: 'Ask manager', actor: 'bob' },
+  { kind: 'ENTERED', at: minutesAgo(90), taskName: 'Approval', stateName: 'Ask manager' }, { kind: 'STARTED', at: minutesAgo(90), actor: 'bob' },
+];
+const ATTEMPTS = [
+  { stateName: 'Place order', attempt: 1, startedAt: minutesAgo(3), completedAt: minutesAgo(2), exitCode: 7, stderr: 'no connection', error: 'script exited with code 7' },
+  { stateName: 'Place order', attempt: 2, startedAt: minutesAgo(2), running: true, stdout: 'connecting\nsending the order' },
+];
 const NOTES = { unread: 1, notifications: [{ id: 'n1', kind: 'TASK_WAITING', title: '"Approval" is waiting for you', message: 'Step "Ask manager" of "Purchase approval"', link: '/tasks/t1', createdAt: minutesAgo(5), read: false }] };
+const MINE = { manageable: true, startable: true, openable: true };
+const DEFINITIONS = [
+  { id: 'd1', name: 'Purchase approval', version: 2, createdBy: 'ann', createdAt: minutesAgo(20_000), numberOfTasks: 2, taskNames: ['Approval', 'Order'], description: 'Asks a manager before anything is bought', cron: '30 9 * * 1-5', zone: 'Asia/Kolkata', nextRunAt: minutesAgo(-700), ...MINE },
+  { id: 'd0', name: 'Purchase approval', version: 1, createdBy: 'ann', createdAt: minutesAgo(30_000), numberOfTasks: 2, taskNames: ['Approval', 'Order'], ...MINE },
+  { id: 'd2', name: 'Onboarding', version: 1, createdBy: 'bob', numberOfTasks: 1, taskNames: ['Accounts'], paused: true },
+];
 const FULL = {
-  '/api/run/workflows': { workflowRuns: RUNS }, '/api/run/tasks': { taskRuns: [WAITING, ORDER, RETRIED] }, '/api/notifications': NOTES,
-  '/api/definition/workflowdefinitions': { workflowDefinitions: [{ id: 'd1', name: 'Purchase approval', version: 2, createdBy: 'ann', createdAt: minutesAgo(200), openable: true, numberOfTasks: 2, taskNames: ['Approval', 'Order'] }, { id: 'd0', name: 'Old one', version: 1, createdBy: 'bob', numberOfTasks: 1, taskNames: ['T'] }] },
+  '/api/run/workflows': { workflowRuns: RUNS }, '/api/run/tasks': { taskRuns: [WAITING, ORDER, RETRIED, HALTED, ...OLD] }, '/api/notifications': NOTES,
+  '/api/definition/workflowdefinitions': { workflowDefinitions: DEFINITIONS },
   '/api/definition/workflowdefinitions/d1': { source: JSON.stringify(toSource(doc)) },
-  '/api/run/workflow/r1': { workflowRun: RUNS[0], taskRuns: [{ taskRun: WAITING, currentStateRun: STATE }, { taskRun: ORDER }] },
-  '/api/run/workflow/r2': { workflowRun: RUNS[1], taskRuns: [{ taskRun: { ...WAITING, waitingForYou: false, waitingSince: '', workflowRunStatus: 'FAILED' }, currentStateRun: STATE }, { taskRun: ORDER }] },
-  '/api/run/task/t1': { taskRun: WAITING, currentStateRun: STATE },
+  '/api/run/workflow/r1': { workflowRun: RUNS[0], taskRuns: [{ taskRun: WAITING, currentStateRun: STATE }, { taskRun: ORDER }], events: [{ kind: 'ENTERED', at: minutesAgo(5), taskName: 'Approval', stateName: 'Ask manager' }, { kind: 'STARTED', at: minutesAgo(5), actor: 'ann' }] },
+  '/api/run/workflow/r2': { workflowRun: RUNS[1], taskRuns: [{ taskRun: HALTED, currentStateRun: STATE }, { taskRun: { ...ORDER, workflowRunId: 'r2', workflowRunStatus: 'FAILED' } }], events: EVENTS },
+  '/api/run/task/t1': { taskRun: WAITING, currentStateRun: STATE }, '/api/run/task/t2/logs': { attempts: ATTEMPTS },
 };
 const menu = (page: Page, name: string) => page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name });
 
@@ -57,14 +77,22 @@ test('the dashboard shows what needs someone, and every page opens from the menu
   await expect(page.getByRole('heading', { name: 'One task is waiting for you' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Stopped or failed' })).toContainText('no condition leads on');
   await expect(page.getByRole('region', { name: 'Tasks to look at' })).toContainText('Send invoice');
+  await expect(page.getByRole('region', { name: 'History' })).toContainText('Waiting for a person');
   await expect(menu(page, 'Tasks')).toContainText('1');
   await page.screenshot({ path: 'test-results/dashboard.png', fullPage: true });
-  for (const [link, heading] of [['Tasks', 'Tasks'], ['Workflow runs', 'Workflow runs'], ['Workflows', 'Workflows'], ['Task definitions', 'Task definitions'], ['Notifications', 'Notifications'], ['Settings', 'Settings']]) {
-    await page.getByRole('navigation', { name: 'Main', exact: true }).getByRole('link', { name: link, exact: true }).or(menu(page, link)).first().click();
-    await expect(page.getByRole('heading', { level: 1, name: heading, exact: true })).toBeVisible();
+  for (const name of ['Workflows', 'Workflow runs', 'Tasks', 'Task definitions', 'Notifications', 'Settings']) {
+    await page.getByRole('navigation', { name: 'Main', exact: true }).locator(`a[title="${name}"]`).click();
+    await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
     await page.waitForTimeout(150);
-    await page.screenshot({ path: `test-results/page-${link.toLowerCase().replace(' ', '-')}.png` });
+    await page.screenshot({ path: `test-results/page-${name.toLowerCase().replace(' ', '-')}.png` });
   }
+  await page.getByRole('button', { name: 'Dark colours' }).click();
+  await page.goto('/runs/r1');
+  await expect(page.locator('.state[data-live="true"]')).toBeVisible();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: 'test-results/run-dark.png' });
+  await page.getByRole('button', { name: 'Light colours' }).click();
+  await page.goto('/settings');
   await menu(page, 'Builder').click();
   await expect(page.getByRole('navigation', { name: 'Things to add' })).toBeVisible();
   await page.screenshot({ path: 'test-results/page-builder.png' });
@@ -72,15 +100,67 @@ test('the dashboard shows what needs someone, and every page opens from the menu
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
+test('the grid leads from a workflow to a run to a task and its log', async ({ page }) => {
+  await fakeOrka(page, FULL);
+  await page.goto('/workflows');
+  await page.getByRole('link', { name: 'Purchase approval' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Purchase approval' })).toBeVisible();
+  // Both versions are one workflow, and the runs of others are not in it.
+  await expect(page.getByText('14 runs')).toBeVisible();
+  await page.waitForTimeout(150);
+  await page.screenshot({ path: 'test-results/workflow.png' });
+  await page.getByRole('link', { name: /Order, Not started/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Order' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Order, Not started/ })).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('tab', { name: 'Logs' }).click();
+  await expect(page.getByLabel('Log', { exact: true })).toContainText('sending the order');
+  await page.getByRole('radio', { name: 'Place order 1' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Script exited with code 7');
+  await page.screenshot({ path: 'test-results/task-logs.png' });
+  await page.goBack();
+  await expect(page.getByRole('complementary', { name: 'Workflow details' })).toBeVisible();
+});
+
+test('a workflow is paused and put on a schedule', async ({ page }) => {
+  const sent = await fakeOrka(page, { ...FULL, '/api/definition/workflowdefinitions/d1/settings': DEFINITIONS[0] });
+  await page.goto('/workflows');
+  const row = page.getByRole('row', { name: 'Purchase approval' });
+  await expect(row).toContainText('Weekdays at 09:30');
+  await expect(page.getByRole('row', { name: 'Onboarding' }).getByRole('button', { name: 'Start Onboarding' })).toBeDisabled();
+  await row.getByRole('switch').click();
+  await row.getByRole('button', { name: 'Weekdays at 09:30' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Schedule' });
+  await dialog.getByLabel('Start it').selectOption('weekly');
+  await dialog.locator('select').nth(1).selectOption('Friday');
+  await dialog.getByLabel('Time').fill('17:05');
+  await page.screenshot({ path: 'test-results/schedule.png' });
+  await dialog.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent.map((r) => r.body).filter((b) => 'paused' in b || 'cron' in b)).toEqual([{ paused: true }, { cron: '5 17 * * 5', zone: 'Asia/Kolkata' }]);
+});
+
+test('a run is cancelled only after asking, and a halted task is retried', async ({ page }) => {
+  const sent = await fakeOrka(page, { ...FULL, '/api/run/workflow/r1/cancel': {}, '/api/run/task/t4/retry': {} });
+  const did = () => sent.map((r) => r.path).filter((path) => /cancel|retry/.test(path));
+  await page.goto('/runs/r1');
+  await page.getByRole('button', { name: 'Cancel run' }).click();
+  expect(did()).toEqual([]);
+  await page.getByRole('button', { name: 'Cancel the run' }).click();
+  await expect.poll(did).toEqual(['/api/run/workflow/r1/cancel']);
+  await page.goto('/runs/r2');
+  await page.getByRole('button', { name: 'Ask again' }).click();
+  await expect.poll(did).toContain('/api/run/task/t4/retry');
+});
+
 test('runs are filtered and searched, and the address keeps it', async ({ page }) => {
   await fakeOrka(page, FULL);
   await page.goto('/runs');
   const rows = page.locator('tbody tr');
-  await expect(rows).toHaveCount(3);
+  await expect(rows).toHaveCount(15);
   await page.getByRole('radio', { name: 'Stopped or failed' }).click();
-  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveCount(4);
   await page.reload();
-  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveCount(4);
   await page.getByRole('radio', { name: 'All' }).click();
   await page.getByLabel('Search runs').fill('onboard');
   await expect(rows).toHaveText(/Onboarding/);
@@ -93,6 +173,11 @@ test('a stopped run says where and why on its drawing', async ({ page }) => {
   await expect(page.locator('.react-flow__node[aria-label="State Ask manager"]').getByLabel('The run stopped here')).toBeVisible();
   await page.waitForTimeout(200);
   await page.screenshot({ path: 'test-results/run-stopped.png' });
+  await page.getByRole('tab', { name: 'Timeline' }).click();
+  await expect(page.getByRole('img', { name: /Ask manager: Failed/ })).toBeVisible();
+  await page.screenshot({ path: 'test-results/run-timeline.png' });
+  await page.getByRole('tab', { name: 'Events' }).click();
+  await expect(page.getByRole('row', { name: /Answered “Ask manager”.*bob/ })).toBeVisible();
 });
 
 test('a run is answered beside its drawing', async ({ page }) => {
@@ -125,15 +210,14 @@ test.describe('on a phone', () => {
 test('opening and starting a published workflow', async ({ page }) => {
   const sent = await fakeOrka(page, { ...FULL, '/api/run/startWorkflow': { id: 'r1' } });
   await page.goto('/workflows');
-  await expect(page.getByRole('listitem', { name: 'Old one' }).getByRole('button', { name: 'Open' })).toBeDisabled();
-  const item = page.getByRole('listitem', { name: 'Purchase approval' });
-  await item.getByRole('button', { name: 'Start' }).click();
+  const item = page.getByRole('row', { name: 'Purchase approval' });
+  await item.getByRole('button', { name: 'Start Purchase approval' }).click();
   await page.getByRole('dialog').getByLabel('Approval').fill('bob, carol');
   await page.getByRole('dialog').getByRole('button', { name: 'Start' }).click();
   await expect(page).toHaveURL(/\/runs\/r1$/);
   expect(sent.find((r) => r.path.endsWith('startWorkflow'))!.body.taskRunAuthorization[0]).toEqual({ name: 'Approval', taskRunAuthorizations: [{ username: 'bob', authRole: 'TASK_RUN_ASSIGNEE' }, { username: 'carol', authRole: 'TASK_RUN_ASSIGNEE' }] });
   await page.goto('/workflows');
-  await item.getByRole('button', { name: 'Open' }).click();
+  await item.getByRole('button', { name: 'Edit Purchase approval' }).click();
   await expect(page.locator('.react-flow__node[aria-label="State Ask manager"]')).toBeVisible();
 });
 

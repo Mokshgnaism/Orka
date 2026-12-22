@@ -24,7 +24,8 @@ export async function fakeOrka(page: Page, answers: Answers = {}): Promise<{ pat
   await page.route(/\/(api|create)\//, async (route) => {
     const path = new URL(route.request().url()).pathname;
     const body = route.request().postDataJSON();
-    if (route.request().method() !== 'GET') sent.push({ path, body });
+    // Listing definitions is a POST too, but changes nothing.
+    if (route.request().method() !== 'GET' && !path.endsWith('/workflowdefinitions')) sent.push({ path, body });
     const answer = all[path];
     if (answer === undefined) throw new Error(`The test has no answer for ${path}`);
     await route.fulfill({ json: typeof answer === 'function' ? answer(body) : answer });

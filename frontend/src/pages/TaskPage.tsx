@@ -5,7 +5,8 @@ import { propertiesOf } from '../model/schema';
 import type { Json } from '../model/types';
 import { Link } from '../router';
 import { Answer } from '../ui/Answer';
-import { Empty, Loading, Page, Status, Time, Values } from '../ui/page';
+import { Empty, Loading, Page, Time, Values } from '../ui/page';
+import { Badge, taskStatus, taskWord } from '../ui/status';
 
 /** What was given to the task beforehand and is not asked again in the form. */
 const given = (t: TaskDetail): [string, Json][] => { const asked = new Set(propertiesOf(t.schema).map((p) => p.name)); return Object.entries(t.input).filter(([name]) => !asked.has(name)); };
@@ -19,7 +20,7 @@ export function TaskPage({ id }: { id: string }) {
   const asking = t.waitingForYou && t.waitingSince;
   return (
     <Page title={t.name} narrow>
-      <p className="-mt-3 mb-6 text-muted">In <Link to={`/runs/${t.run}`} className="font-medium text-ink underline">{t.workflow}</Link>{t.startedAt && <>, started <Time at={t.startedAt} /></>}</p>
+      <p className="-mt-3 mb-6 text-muted">In <Link to={`/runs/${t.run}?${new URLSearchParams({ task: t.name })}`} className="link font-medium">{t.workflow}</Link>{t.startedAt && <>, started <Time at={t.startedAt} /></>}</p>
       {problem && <p role="alert" className="mb-4 font-medium">{problem}</p>}
       {sent && <div className="mb-5"><Sent id={id} /></div>}
       {asking && (
@@ -40,7 +41,7 @@ function Closed({ t }: { t: TaskDetail }) {
     <div className="space-y-5">
       <Empty>
         <p className="font-medium text-ink">{t.waitingSince ? `"${t.state}" waits for someone else's answer.` : isOver(t.runStatus) ? 'This workflow has ended, so the task needs no answer.' : t.state ? 'This task does not need an answer now.' : 'This task has not started yet.'}</p>
-        {t.state && <p className="mt-2 flex flex-wrap gap-x-4">Now at “{t.state}” <Status status={t.status} /></p>}
+        {t.state && <p className="mt-2 flex flex-wrap gap-x-4">Now at “{t.state}” <Badge status={taskStatus(t)}>{taskWord(t)}</Badge></p>}
       </Empty>
       {into.length > 0 && <section><h2 className="mb-2 font-semibold">Given</h2><Values values={into} /></section>}
       {out.length > 0 && <section><h2 className="mb-2 font-semibold">Result</h2><Values values={out} /></section>}
@@ -51,7 +52,7 @@ function Closed({ t }: { t: TaskDetail }) {
 function Sent({ id }: { id: string }) {
   const next = useLive(tasks).data?.find((t) => t.waitingForYou && t.id !== id);
   return (
-    <div role="status" className="rounded-lg border border-ink p-5">
+    <div role="status" className="rounded-lg border bg-surface p-5" style={{ borderColor: 'var(--completed)' }}>
       <p className="mb-3 font-semibold">Your answer was sent.</p>
       <div className="flex flex-wrap gap-2">
         {next ? <Link to={`/tasks/${next.id}`} className="btn btn-ink">Next: {next.name}</Link> : <span className="py-1.5 pr-2 text-muted">Nothing else is waiting for you.</span>}
