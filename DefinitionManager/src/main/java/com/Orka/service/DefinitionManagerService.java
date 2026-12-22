@@ -175,6 +175,14 @@ public class DefinitionManagerService {
             wanted.forEach((username, role) -> version.getAuthorizationList().add(WorkflowDefinitionAuthorization.builder()
                     .workflowDefinition(version).workflowDefinitionId(version.getId()).username(username).authRole(role).build()));
         }
+        settings.findByCreatorNameAndName(definition.getCreatorName(), definition.getName()).ifPresent(entry -> {
+            String by = entry.getScheduledBy();
+            WORKFLOW_DEFINITION_AUTH_ROLE role = wanted.get(by);
+            if (by != null && !by.equals(definition.getCreatorName()) && (role == null || role == WORKFLOW_DEFINITION_AUTH_ROLE.VIEWER)) {
+                // Scheduled runs start in this name, which may start none any more.
+                entry.setScheduledBy(wanted.get(request.getUsername()) == null ? definition.getCreatorName() : request.getUsername());
+            }
+        });
         return convertToDTO(definition, request.getUsername());
     }
 

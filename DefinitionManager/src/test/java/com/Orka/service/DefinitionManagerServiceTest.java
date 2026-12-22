@@ -261,13 +261,16 @@ class DefinitionManagerServiceTest {
         older.setAuthorizationList(new java.util.ArrayList<>());
         when(workflowDefinitionRepository.findById(newer.getId())).thenReturn(java.util.Optional.of(newer));
         when(workflowDefinitionRepository.findVersions(any(), any())).thenReturn(List.of(newer, older));
-        lenient().when(settings.findByCreatorNameAndName(any(), any())).thenReturn(java.util.Optional.empty());
+        var schedule = new com.Orka.entities.definition.WorkflowSettings();
+        schedule.setScheduledBy("carol");
+        when(settings.findByCreatorNameAndName(any(), any())).thenReturn(java.util.Optional.of(schedule));
         when(users.findByUsername("bob")).thenReturn(java.util.Optional.of(new com.Orka.user.User()));
         when(users.findByUsername("bbo")).thenReturn(java.util.Optional.empty());
         var bob = com.Orka.apiContract.generated.WorkflowDefinitionAuthorization.newBuilder().setUsername("bob").setAuthorization(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_CONFIGURATOR).build();
         var request = com.Orka.apiContract.generated.UpdateWorkflowAccessRequest.newBuilder().setId(newer.getId().toString()).setUsername("ann").addAuthorizations(bob);
 
         definitionManagerService.updateAccess(request.build());
+        assertEquals(newer.getCreatorName(), schedule.getScheduledBy(), "carol may not start it any more");
         for (WorkflowDefinition version : List.of(newer, older)) {
             assertEquals(1, version.getAuthorizationList().size());
             assertEquals("bob", version.getAuthorizationList().getFirst().getUsername());
