@@ -20,6 +20,11 @@ import com.Orka.entities.definition.WorkflowDefinition;
 import com.Orka.publisher.KafkaPublisher;
 import com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest;
 import com.Orka.entities.definition.WorkflowSettings;
+import com.Orka.ENUM.AuthEnums.WORKFLOW_DEFINITION_AUTH_ROLE;
+import com.Orka.apiContract.generated.UpdateWorkflowAccessRequest;
+import com.Orka.authorization.AuthRoleMapper;
+import com.Orka.entities.authorization.WorkflowDefinitionAuthorization;
+import com.Orka.repository.UserRepository;
 import com.Orka.repository.WorkflowSettingsRepository;
 import com.Orka.util.CronSchedule;
 import com.Orka.repository.WorkflowDefinitionRepository;
@@ -43,12 +48,15 @@ public class DefinitionManagerService {
     private final KafkaPublisher kafkaPublisher;
     private final AuthorizationService authorizationService;
     private final WorkflowSettingsRepository settings;
+    private final UserRepository users;
 
     public DefinitionManagerService(WorkflowDefinitionRepository workflowDefinitionRepository,
                                     KafkaPublisher kafkaPublisher,
                                     AuthorizationService authorizationService,
-                                    WorkflowSettingsRepository settings) {
+                                    WorkflowSettingsRepository settings,
+                                    UserRepository users) {
         this.settings = settings;
+        this.users = users;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
         this.kafkaPublisher = kafkaPublisher;
         this.authorizationService = authorizationService;
@@ -130,22 +138,49 @@ public class DefinitionManagerService {
         String source = definition.getSource() != null ? definition.getSource() : source(WorkflowDefinitionExporter.export(definition));
         return GetWorkflowDefinitionResponse.newBuilder()
                 .setDefinition(shown)
-                .setSource(shown.getManageable() ? source : withoutGrants(source))
+                .setSource(shown.getManageable() ? withGrants(source, shown) : withoutGrants(source))
                 .build();
     }
 
-    /** Pauses a workflow or gives it a schedule. Scheduled runs are started in the name of whoever set the schedule. */
-    public WorkflowDefinitionDTO updateSettings(UpdateWorkflowSettingsRequest request) {
-        WorkflowDefinition definition;
+    /** @throws io.grpc.StatusRuntimeException when there is no such definition, or the user may not manage it */
+    private WorkflowDefinition managed(String definitionId, String username) {
         try {
-            UUID id = UUID.fromString(request.getId());
-            authorizationService.require(request.getUsername(), Action.MANAGE_ACCESS, ResourceRef.workflowDefinition(id));
-            definition = workflowDefinitionRepository.findById(id).orElseThrow();
+            UUID id = UUID.fromString(definitionId);
+            authorizationService.require(username, Action.MANAGE_ACCESS, ResourceRef.workflowDefinition(id));
+            return workflowDefinitionRepository.findById(id).orElseThrow();
         } catch (AuthorizationException e) {
             throw (e.statusCode() == 403 ? Status.PERMISSION_DENIED : Status.NOT_FOUND).withDescription(e.getMessage()).asRuntimeException();
         } catch (IllegalArgumentException | java.util.NoSuchElementException e) {
             throw Status.NOT_FOUND.withDescription("workflow definition not found").asRuntimeException();
         }
+    }
+
+    /** Shares a workflow. All its versions get the same people: a run of an older one is still a run of this workflow. */
+    public WorkflowDefinitionDTO updateAccess(UpdateWorkflowAccessRequest request) {
+        WorkflowDefinition definition = managed(request.getId(), request.getUsername());
+        java.util.Map<String, WORKFLOW_DEFINITION_AUTH_ROLE> wanted = new java.util.LinkedHashMap<>();
+        for (var grant : request.getAuthorizationsList()) {
+            if (users.findByUsername(grant.getUsername()).isEmpty()) {
+                throw Status.INVALID_ARGUMENT.withDescription("nobody is called \"" + grant.getUsername() + "\"").asRuntimeException();
+            }
+            try {
+                wanted.put(grant.getUsername(), AuthRoleMapper.toEntity(grant.getAuthorization()));
+            } catch (IllegalArgumentException e) {
+                throw Status.INVALID_ARGUMENT.withDescription(e.getMessage()).asRuntimeException();
+            }
+        }
+        wanted.remove(definition.getCreatorName());
+        for (WorkflowDefinition version : workflowDefinitionRepository.findVersions(definition.getCreatorName(), definition.getName())) {
+            version.getAuthorizationList().clear();
+            wanted.forEach((username, role) -> version.getAuthorizationList().add(WorkflowDefinitionAuthorization.builder()
+                    .workflowDefinition(version).workflowDefinitionId(version.getId()).username(username).authRole(role).build()));
+        }
+        return convertToDTO(definition, request.getUsername());
+    }
+
+    /** Pauses a workflow or gives it a schedule. Scheduled runs are started in the name of whoever set the schedule. */
+    public WorkflowDefinitionDTO updateSettings(UpdateWorkflowSettingsRequest request) {
+        WorkflowDefinition definition = managed(request.getId(), request.getUsername());
         settings.createIfMissing(definition.getCreatorName(), definition.getName());
         WorkflowSettings entry = settings.findForUpdate(definition.getCreatorName(), definition.getName()).orElseThrow();
         if (request.hasCron()) {
@@ -169,6 +204,27 @@ public class DefinitionManagerService {
         }
         settings.save(entry);
         return convertToDTO(definition, request.getUsername());
+    }
+
+    /** The workflow may have been shared with others since. Publishing it again must not undo that. */
+    private static String withGrants(String source, WorkflowDefinitionDTO shown) {
+        try {
+            ObjectNode definition = (ObjectNode) JSON.readTree(source);
+            var grants = definition.putArray("authorizations");
+            var drawn = JSON.createArrayNode();
+            shown.getAuthorizationsList().forEach(grant -> {
+                grants.addObject().put("username", grant.getUsername()).put("authorization", grant.getAuthorization().name());
+                drawn.addObject().put("username", grant.getUsername()).put("role", grant.getAuthorization().name());
+            });
+            if (definition.hasNonNull("drawing")) {
+                ObjectNode drawing = (ObjectNode) JSON.readTree(definition.get("drawing").asText());
+                drawing.set("grants", drawn);
+                definition.put("drawing", JSON.writeValueAsString(drawing));
+            }
+            return JSON.writeValueAsString(definition);
+        } catch (JsonProcessingException | ClassCastException e) {
+            return source;
+        }
     }
 
     /** Who has access is only the managers' business, and the source says it in several places. */

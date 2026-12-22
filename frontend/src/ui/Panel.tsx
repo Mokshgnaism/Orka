@@ -1,16 +1,16 @@
-import { Copy, Flag, Plus, Trash2, X } from 'lucide-react';
+import { Copy, Flag, Trash2, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Atom } from '../model/condition';
 import { incoming, nodeType, uniqueName } from '../model/graph';
 import { fromFields, toFields, type Field } from '../model/schema';
-import { COMPLETED, FAILED, kindOf, newId, type Doc, type Grant, type Kind, type Mapping, type Source, type State, type Variable, type VariableType, type Wire } from '../model/types';
+import { COMPLETED, FAILED, kindOf, newId, type Doc, type Kind, type Mapping, type Source, type State, type Variable, type VariableType, type Wire } from '../model/types';
 import { secrets } from '../api';
 import { useLive } from '../live';
 import { Link } from '../router';
 import { useStore } from '../store';
 import { setKind } from './add';
 import { AtomFields, ConditionEditor, KindSelect } from './ConditionEditor';
-import { PersonInput } from './People';
+import { AddButton, Grants, RemoveButton, TASK_ROLES, WORKFLOW_ROLES, replaceAt, without } from './Grants';
 import { Labelled, PathInput, ValueInput, stateLabel } from './inputs';
 import { KINDS, NO_ANSWER, WIRES } from './looks';
 
@@ -50,10 +50,6 @@ export function Panel() {
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return <section className="border-t border-line pt-4"><h3 className="font-semibold">{title}</h3>{hint && <p className="mb-2 text-xs text-muted">{hint}</p>}<div className="mt-2 space-y-2">{children}</div></section>;
 }
-const RemoveButton = ({ label, onClick }: { label: string; onClick: () => void }) => <button type="button" className="btn p-1.5" aria-label={label} title={label} onClick={onClick}><X size={14} /></button>;
-const AddButton = ({ children, onClick }: { children: ReactNode; onClick: () => void }) => <button type="button" className="btn btn-line" onClick={onClick}><Plus size={14} />{children}</button>;
-const replaceAt = <T,>(list: T[], i: number, item: T) => list.map((old, j) => (j === i ? item : old));
-const without = <T,>(list: T[], i: number) => list.filter((_, j) => j !== i);
 
 function WorkflowPanel() {
   const doc = useStore((s) => s.doc);
@@ -79,26 +75,6 @@ function WorkflowPanel() {
   );
 }
 const freeSpot = (doc: Doc) => ({ x: Math.min(0, ...doc.tasks.map((t) => t.pos.x)) + doc.variables.length * 162, y: Math.min(0, ...doc.tasks.map((t) => t.pos.y)) - 76 });
-
-const WORKFLOW_ROLES = { WORKFLOW_DEFINITION_VIEWER: 'Can view', WORKFLOW_DEFINITION_CONFIGURATOR: 'Can start runs', WORKFLOW_DEFINITION_MANAGER: 'Manager' };
-const TASK_ROLES = { TASK_DEFINITION_CANDIDATE_ASSIGNEE: 'Can do it', TASK_DEFINITION_VIEWER: 'Can view', TASK_DEFINITION_CONFIGURATOR: 'Configurator', TASK_DEFINITION_MANAGER: 'Manager' };
-
-function Grants({ grants, roles, onChange }: { grants: Grant[]; roles: Record<string, string>; onChange: (grants: Grant[]) => void }) {
-  return (
-    <>
-      {grants.map((g, i) => (
-        <div key={i} className="flex gap-1.5">
-          <PersonInput value={g.username} onChange={(username) => onChange(replaceAt(grants, i, { ...g, username }))} />
-          <select className="field w-auto!" aria-label="Role" value={g.role} onChange={(e) => onChange(replaceAt(grants, i, { ...g, role: e.target.value }))}>
-            {!(g.role in roles) && <option value={g.role}>{g.role || 'Choose'}</option>}{Object.entries(roles).map(([role, name]) => <option key={role} value={role}>{name}</option>)}
-          </select>
-          <RemoveButton label="Remove person" onClick={() => onChange(without(grants, i))} />
-        </div>
-      ))}
-      <AddButton onClick={() => onChange([...grants, { username: '', role: Object.keys(roles)[0] }])}>Add person</AddButton>
-    </>
-  );
-}
 
 function TaskPanel({ id }: { id: string }) {
   const task = useStore((s) => s.doc.tasks.find((t) => t.id === id)!);

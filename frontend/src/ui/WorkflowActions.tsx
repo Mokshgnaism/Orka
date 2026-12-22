@@ -1,6 +1,6 @@
 import { Play } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { definitionSource, saveWorkflowSettings, startRun, unknownUsers, type Definition } from '../api';
+import { definitionSource, saveAccess, saveWorkflowSettings, startRun, unknownUsers, type Definition } from '../api';
 import { useLive } from '../live';
 import { describe, readSchedule, WEEKDAYS, writeSchedule, type Repeat } from '../model/schedule';
 import { openSource } from '../model/source';
@@ -10,6 +10,7 @@ import { useSession } from '../session';
 import { useStore } from '../store';
 import { Dialog } from './Dialog';
 import { PeopleInput, splitNames } from './People';
+import { Grants, WORKFLOW_ROLES } from './Grants';
 import { Labelled } from './inputs';
 
 export async function openInBuilder(definition: Definition): Promise<void> {
@@ -108,3 +109,22 @@ export function ScheduleDialog({ definition, onClose, onChanged }: { definition:
   );
 }
 export const scheduleText = (d: Definition): string => describe(d.cron);
+
+export function ShareDialog({ definition, onClose, onChanged }: { definition: Definition; onClose: () => void; onChanged: () => void }) {
+  const [grants, setGrants] = useState(definition.grants);
+  const [message, setMessage] = useState<string | null>(null);
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    void saveAccess(definition.id, grants.filter((g) => g.username)).then(() => { onChanged(); onClose(); }, (error: Error) => setMessage(error.message));
+  };
+  return (
+    <Dialog title={`Share “${definition.name}”`} onClose={onClose}>
+      <form onSubmit={save} className="space-y-4">
+        <p className="text-muted">{definition.createdBy} made it and can always do everything. Managers see all its runs, and can pause, schedule and share it. Others see the runs they started or have a task in.</p>
+        <div className="space-y-2"><Grants grants={grants} roles={WORKFLOW_ROLES} onChange={setGrants} /></div>
+        {message && <p role="alert" className="font-medium">{message.charAt(0).toUpperCase() + message.slice(1)}</p>}
+        <button type="submit" className="btn btn-ink">Save</button>
+      </form>
+    </Dialog>
+  );
+}

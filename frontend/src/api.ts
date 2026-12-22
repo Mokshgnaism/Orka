@@ -1,6 +1,6 @@
 import type { Session } from './session';
 import { toSource } from './model/source';
-import type { Doc, Json } from './model/types';
+import type { Doc, Grant, Json } from './model/types';
 
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
@@ -68,12 +68,17 @@ export const unknownUsers = async (names: string[]): Promise<string[]> => (names
 export interface Definition {
   id: string; name: string; description: string; version: number; createdBy: string; createdAt: string; openable: boolean; tasks: string[];
   paused: boolean; cron: string; zone: string; nextRunAt: string; scheduleProblem: string; manageable: boolean; startable: boolean; archived: boolean;
+  /** Whom it is shared with; only for its managers. */
+  grants: Grant[];
 }
 const definitionOf = (d: any): Definition => ({ id: d.id, name: d.name ?? '', version: d.version ?? 0, createdBy: d.createdBy ?? '', createdAt: d.createdAt ?? '', openable: d.openable ?? false, tasks: d.taskNames ?? [],
-  description: d.description ?? '', paused: d.paused ?? false, cron: d.cron ?? '', zone: d.zone ?? '', nextRunAt: d.nextRunAt ?? '', scheduleProblem: d.scheduleProblem ?? '', manageable: d.manageable ?? false, startable: d.startable ?? false, archived: d.archived ?? false });
+  description: d.description ?? '', paused: d.paused ?? false, cron: d.cron ?? '', zone: d.zone ?? '', nextRunAt: d.nextRunAt ?? '', scheduleProblem: d.scheduleProblem ?? '', manageable: d.manageable ?? false, startable: d.startable ?? false, archived: d.archived ?? false,
+  grants: (d.authorizations ?? []).map((g: any) => ({ username: g.username, role: g.authorization })) });
 export const definitions = async (): Promise<Definition[]> => ((await shared('/api/definition/workflowdefinitions', {})).workflowDefinitions ?? []).map(definitionOf);
 /** Pause and schedule. They belong to all versions of the workflow. */
 export const saveWorkflowSettings = async (id: string, settings: { paused?: boolean; archived?: boolean; cron?: string; zone?: string }): Promise<Definition> => definitionOf(await call(`/api/definition/workflowdefinitions/${id}/settings`, settings));
+/** Whom it is shared with, in all versions. */
+export const saveAccess = async (id: string, grants: Grant[]): Promise<Definition> => definitionOf(await call(`/api/definition/workflowdefinitions/${id}/access`, { authorizations: grants.map((g) => ({ username: g.username, authorization: g.role })) }, 'PUT'));
 /** The definition as it was submitted. */
 export const definitionSource = async (id: string): Promise<string> => (await call(`/api/definition/workflowdefinitions/${id}`)).source ?? '';
 export async function publish(doc: Doc): Promise<string> {

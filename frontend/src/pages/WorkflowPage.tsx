@@ -1,5 +1,5 @@
 import { ReactFlowProvider } from '@xyflow/react';
-import { Archive as ArchiveIcon, ArchiveRestore, CalendarClock, CircleStop, Play, RotateCw, SquarePen } from 'lucide-react';
+import { Archive as ArchiveIcon, ArchiveRestore, CalendarClock, CircleStop, Play, RotateCw, SquarePen, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { assignTask, cancelRun, definitionSource, definitions, isOver, retryTask, run as loadRun, runs as loadRuns, saveWorkflowSettings, tasks as loadTasks, type Definition, type Run, type RunDetail, type RunEvent, type Task, type TaskDetail } from '../api';
 import { useLive } from '../live';
@@ -17,7 +17,7 @@ import { PeopleInput, splitNames } from '../ui/People';
 import { Choices, Due, Empty, Loading, Page, Tabs, Time, Values, duration, moment } from '../ui/page';
 import { Badge, Square, runStatus, runWord, taskStatus, taskWord } from '../ui/status';
 import { Timeline } from '../ui/Timeline';
-import { PauseSwitch, ScheduleDialog, StartDialog, openInBuilder, scheduleText } from '../ui/WorkflowActions';
+import { PauseSwitch, ScheduleDialog, ShareDialog, StartDialog, openInBuilder, scheduleText } from '../ui/WorkflowActions';
 
 const SHOWN = 30;
 const nothing = { went: new Map(), at: new Set<string>() };
@@ -44,7 +44,7 @@ export function WorkflowPage({ definition, run }: { definition?: string; run?: s
     if (known || !detail.data) return known;
     // Someone may see a run without seeing the workflow itself.
     const r = detail.data.run;
-    const only: Definition = { id: r.definition, name: r.name, description: '', version: r.version, createdBy: '', createdAt: '', openable: false, tasks: detail.data.tasks.map((t) => t.name), paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: false, startable: false, archived: false };
+    const only: Definition = { id: r.definition, name: r.name, description: '', version: r.version, createdBy: '', createdAt: '', openable: false, tasks: detail.data.tasks.map((t) => t.name), paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: false, startable: false, archived: false, grants: [] };
     return { key: r.definition, name: r.name, createdBy: '', latest: only, versions: [only] };
   }, [all.data, detail.data, shown]);
   const source = useLive(async () => (shown ? await definitionSource(shown).catch(() => '') : undefined), shown ?? '', 3_600_000).data;
@@ -88,7 +88,7 @@ export function WorkflowPage({ definition, run }: { definition?: string; run?: s
 }
 
 function Head({ workflow, run, task, link, reload }: { workflow: Workflow; run?: Run; task?: string; link: (run: string, task?: string) => string; reload: () => void }) {
-  const [open, setOpen] = useState<'start' | 'schedule' | null>(null);
+  const [open, setOpen] = useState<'start' | 'schedule' | 'share' | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const d = workflow.latest;
   useEffect(() => { document.title = `${[task, workflow.name].filter(Boolean).join(', ')} - Orka`; }, [task, workflow.name]);
@@ -102,12 +102,14 @@ function Head({ workflow, run, task, link, reload }: { workflow: Workflow; run?:
           <h1 className="truncate text-lg font-semibold" style={{ fontStretch: '92%' }}>{task ?? (run ? `Run of ${moment(run.startedAt)}` : workflow.name)}</h1>
         </nav>
         <button type="button" className="btn btn-line" disabled={!d.manageable} onClick={() => setOpen('schedule')} title={d.nextRunAt ? `Next: ${new Date(d.nextRunAt).toLocaleString()}` : undefined}><CalendarClock size={15} /><span className="max-sm:sr-only">{scheduleText(d)}</span></button>
+        {d.manageable && <button type="button" className="btn btn-line" onClick={() => setOpen('share')}><Users size={15} /><span className="max-sm:sr-only">Share{d.grants.length > 0 ? ` (${d.grants.length})` : ''}</span></button>}
         <button type="button" className="btn btn-line" disabled={!d.openable} onClick={() => void openInBuilder(d).catch((e: Error) => setMessage(e.message))}><SquarePen size={15} /><span className="max-sm:sr-only">Edit</span></button>
         <button type="button" className="btn btn-ink" disabled={d.paused || !d.startable} title={d.paused ? 'It is paused' : undefined} onClick={() => setOpen('start')}><Play size={15} />Start</button>
       </div>
       {d.scheduleProblem && <p className="mt-2 font-medium" style={{ color: 'var(--failed)' }}>The last scheduled run was not started: {d.scheduleProblem}.</p>}
       {message && <p role="alert" className="mt-2 font-medium">{message}</p>}
       {open === 'start' && <StartDialog definition={d} onClose={() => setOpen(null)} />}
+      {open === 'share' && <ShareDialog definition={d} onClose={() => setOpen(null)} onChanged={reload} />}
       {open === 'schedule' && <ScheduleDialog definition={d} onClose={() => setOpen(null)} onChanged={reload} />}
     </header>
   );

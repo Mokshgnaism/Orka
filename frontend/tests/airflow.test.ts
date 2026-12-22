@@ -49,7 +49,7 @@ describe('the timeline', () => {
 });
 
 test('versions are one workflow with the newest first, but not across people', () => {
-  const d = (id: string, name: string, createdBy: string, version: number, createdAt: string) => ({ id, name, createdBy, version, createdAt, description: '', openable: true, tasks: [], paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: true, startable: true, archived: false });
+  const d = (id: string, name: string, createdBy: string, version: number, createdAt: string) => ({ id, name, createdBy, version, createdAt, description: '', openable: true, tasks: [], paused: false, cron: '', zone: '', nextRunAt: '', scheduleProblem: '', manageable: true, startable: true, archived: false, grants: [] });
   const groups = groupVersions([d('a', 'W', 'ann', 1, at(1)), d('b', 'W', 'ann', 2, at(2)), d('c', 'W', 'bob', 1, at(3)), d('old', 'W', 'ann', 1, '')]);
   expect(groups.map((g) => g.versions.map((v) => v.id))).toEqual([['b', 'a', 'old'], ['c']]);
 });

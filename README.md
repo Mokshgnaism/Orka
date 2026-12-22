@@ -321,6 +321,10 @@ Returns the definition as JSON, for those who may view it.
 
 For managers of the workflow. Fields that are left out stay as they are, and an empty `cron` removes the schedule. `"archived": true` pauses the workflow and takes it off the list; nothing is deleted. The five parts are minute, hour, day of month, month and day of week. Runs are started in the name of whoever set the schedule, with the newest version. Times missed while Orka was off are made up for by one run. At most 16 scheduled runs of a workflow are open at a time.
 
+#### Share
+
+`PUT /api/definition/workflowdefinitions/{id}/access` with `{"authorizations": [{"username": "bob", "authorization": "WORKFLOW_DEFINITION_CONFIGURATOR"}]}` says who else may see, start or manage the workflow, in all its versions. It replaces what was there, and is for managers.
+
 A definition is refused with `400` when it could only fail later: names that refer to nothing, or conditions that cannot be evaluated.
 
 ### Workflow runs

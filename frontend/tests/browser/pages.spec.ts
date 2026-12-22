@@ -309,3 +309,19 @@ test('secrets go in, and only their names come out', async ({ page }) => {
   await page.getByRole('button', { name: 'JSON' }).click();
   expect(JSON.parse(await page.getByRole('dialog').getByLabel('JSON', { exact: true }).inputValue()).taskDefinitions[1].states[0].scriptDefinition.secrets).toEqual(['API_KEY']);
 });
+
+test('a workflow is shared after it was published', async ({ page }) => {
+  const shared = { ...DEFINITIONS[0], authorizations: [{ username: 'bob', authorization: 'WORKFLOW_DEFINITION_VIEWER' }] };
+  const sent = await fakeOrka(page, { ...FULL, '/api/definition/workflowdefinitions': { workflowDefinitions: [shared, ...DEFINITIONS.slice(1)] }, '/api/definition/workflowdefinitions/d1/access': shared });
+  await page.goto('/workflows/d1');
+  await page.getByRole('button', { name: 'Share (1)' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByLabel('Username')).toHaveValue('bob');
+  await dialog.getByRole('button', { name: 'Add person' }).click();
+  await dialog.getByLabel('Username').nth(1).fill('carol');
+  await dialog.getByLabel('Role').nth(1).selectOption('Can start runs');
+  await page.screenshot({ path: 'test-results/share.png' });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent.at(-1)!.body.authorizations).toEqual([{ username: 'bob', authorization: 'WORKFLOW_DEFINITION_VIEWER' }, { username: 'carol', authorization: 'WORKFLOW_DEFINITION_CONFIGURATOR' }]);
+});

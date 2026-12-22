@@ -11,6 +11,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import com.Orka.apiContract.generated.*;
@@ -53,6 +54,12 @@ public class RestDefinitionController {
     public ResponseEntity<GetWorkflowDefinitionResponse> getWorkflowDefinition(@PathVariable String id) {
         return ResponseEntity.ok(definitionManagerClient.getWorkflowDefinition(
                 GetWorkflowDefinitionRequest.newBuilder().setId(id).setUsername(currentUsername()).build()));
+    }
+
+    /** Who else may see, start or manage the workflow, in all its versions. Replaces what was there. */
+    @PutMapping("/api/definition/workflowdefinitions/{id}/access")
+    public ResponseEntity<com.Orka.apiContract.generated.WorkflowDefinitionDTO> access(@PathVariable String id, @RequestBody com.Orka.apiContract.generated.UpdateWorkflowAccessRequest request) {
+        return ResponseEntity.ok(definitionManagerClient.updateAccess(request.toBuilder().setId(id).setUsername(currentUsername()).build()));
     }
 
     /** Pause and schedule, for all versions of the workflow. Fields that are left out stay as they are. */

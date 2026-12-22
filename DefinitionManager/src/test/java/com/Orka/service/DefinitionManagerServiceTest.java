@@ -44,6 +44,9 @@ class DefinitionManagerServiceTest {
     private AuthorizationService authorizationService;
 
     @Mock
+    private com.Orka.repository.UserRepository users;
+
+    @Mock
     private com.Orka.repository.WorkflowSettingsRepository settings;
 
     @InjectMocks
@@ -246,7 +249,33 @@ class DefinitionManagerServiceTest {
         assertEquals("t", drawing.get("tasks").get(0).get("name").asText());
         assertTrue(drawing.get("grants").isEmpty());
 
-        assertEquals(workflow.getSource(), definitionManagerService.getWorkflowDefinition(request.setUsername("ann").build()).getSource());
+        // Managers see who has access now, not who had when it was published.
+        String forManagers = definitionManagerService.getWorkflowDefinition(request.setUsername("ann").build()).getSource();
+        assertTrue(forManagers.contains("viewer") && forManagers.contains("WORKFLOW_DEFINITION_VIEWER"), forManagers);
+    }
+
+    @Test
+    void sharingAppliesToAllVersionsAndOnlyToPeopleWhoExist() {
+        WorkflowDefinition newer = TestFixtures.persistedWorkflowDefinition(), older = TestFixtures.persistedWorkflowDefinition();
+        newer.setAuthorizationList(new java.util.ArrayList<>(newer.getAuthorizationList()));
+        older.setAuthorizationList(new java.util.ArrayList<>());
+        when(workflowDefinitionRepository.findById(newer.getId())).thenReturn(java.util.Optional.of(newer));
+        when(workflowDefinitionRepository.findVersions(any(), any())).thenReturn(List.of(newer, older));
+        lenient().when(settings.findByCreatorNameAndName(any(), any())).thenReturn(java.util.Optional.empty());
+        when(users.findByUsername("bob")).thenReturn(java.util.Optional.of(new com.Orka.user.User()));
+        when(users.findByUsername("bbo")).thenReturn(java.util.Optional.empty());
+        var bob = com.Orka.apiContract.generated.WorkflowDefinitionAuthorization.newBuilder().setUsername("bob").setAuthorization(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_CONFIGURATOR).build();
+        var request = com.Orka.apiContract.generated.UpdateWorkflowAccessRequest.newBuilder().setId(newer.getId().toString()).setUsername("ann").addAuthorizations(bob);
+
+        definitionManagerService.updateAccess(request.build());
+        for (WorkflowDefinition version : List.of(newer, older)) {
+            assertEquals(1, version.getAuthorizationList().size());
+            assertEquals("bob", version.getAuthorizationList().getFirst().getUsername());
+        }
+
+        var refused = assertThrows(io.grpc.StatusRuntimeException.class, () -> definitionManagerService.updateAccess(request.addAuthorizations(bob.toBuilder().setUsername("bbo")).build()));
+        assertEquals(io.grpc.Status.Code.INVALID_ARGUMENT, refused.getStatus().getCode());
+        assertEquals("bob", newer.getAuthorizationList().getFirst().getUsername());
     }
 
     @Test

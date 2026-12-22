@@ -57,6 +57,12 @@ message UpdateWorkflowSettingsRequest{
   string zone=5;
   optional bool archived=6;
 }
+// Who else may see, start or manage a workflow, in all its versions. Replaces what was there; the creator always may.
+message UpdateWorkflowAccessRequest{
+  string id=1;
+  string username=2;
+  repeated WorkflowDefinitionAuthorization authorizations=3;
+}
 message GetAllWorkflowDefinitionsRequest{
   string username=1;
 }
