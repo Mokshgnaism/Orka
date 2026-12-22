@@ -46,7 +46,7 @@ class PersonalNotificationsTest {
     private final JavaMailSender mail = mock(JavaMailSender.class);
     private final PersonalNotifications service = new PersonalNotifications(
             notifications, stateRuns, workflowRuns, users, authorization, mock(NotificationSessionRegistry.class), true);
-    private final NotificationMailer mailer = new NotificationMailer(notifications, stateRuns, mail,
+    private final NotificationMailer mailer = new NotificationMailer(notifications, stateRuns, mail, users,
             new TransactionTemplate(mock(PlatformTransactionManager.class)), "orka@orka.test", "http://orka.test", java.time.Duration.ofHours(24));
 
     private final Map<String, StoredNotification> stored = new LinkedHashMap<>();
@@ -63,10 +63,13 @@ class PersonalNotificationsTest {
             stored.put(n.getUsername() + "|" + n.getAbout(), n);
             return n;
         });
-        when(notifications.existsByUsernameAndAbout(anyString(), anyString())).thenAnswer(call ->
-                stored.containsKey(call.getArgument(0) + "|" + call.getArgument(1)));
+        when(notifications.findByUsernameAndAbout(anyString(), anyString())).thenAnswer(call ->
+                Optional.ofNullable(stored.get(call.getArgument(0) + "|" + call.getArgument(1))));
         when(notifications.findByTaskRunIdAndReadAtIsNull(any())).thenAnswer(call -> stored.values().stream()
                 .filter(n -> call.getArgument(0).equals(n.getTaskRunId()) && n.getReadAt() == null).toList());
+        when(notifications.findByTaskRunId(any())).thenAnswer(call -> stored.values().stream()
+                .filter(n -> call.getArgument(0).equals(n.getTaskRunId())).toList());
+        doAnswer(call -> stored.values().remove(call.<StoredNotification>getArgument(0))).when(notifications).delete(any());
         when(notifications.findById(any())).thenAnswer(call -> stored.values().stream().filter(n -> n.getId().equals(call.getArgument(0))).findFirst());
         when(notifications.dueEmails(any())).thenAnswer(call -> stored.values().stream()
                 .filter(n -> n.getNextEmailAt() != null && !n.getNextEmailAt().isAfter(call.getArgument(0))).map(StoredNotification::getId).toList());
@@ -203,5 +206,52 @@ class PersonalNotificationsTest {
             if (message.getSubject().startsWith("Reminder: ")) reminders++;
         }
         assertThat(reminders).isEqualTo((int) people * 3);
+    }
+
+    private void assignTo(String username) {
+        taskRun.setAuthorizations(new ArrayList<>(List.of(new TaskRunAuthorization(UUID.randomUUID(), taskRun, username, TASK_RUN_AUTH_ROLE.ASSIGNEE))));
+        when(authorization.usersWith(Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId()))).thenReturn(new LinkedHashSet<>(List.of(username, "carl", "boss")));
+        service.taskWaiting(asking.getId());
+    }
+
+    private void aDayLater() {
+        stored.values().stream().filter(n -> n.getNextEmailAt() != null).forEach(n -> n.setNextEmailAt(Instant.now().minusSeconds(1)));
+        clearInvocations(mail);
+        mailer.sendDue();
+    }
+
+    @Test
+    void turningEmailsOffAlsoStopsTheRemindersThatWereComing() {
+        service.taskWaiting(asking.getId());
+        mailer.sendDue();
+        for (String name : List.of("ann", "carl")) {
+            when(users.findByUsername(name)).thenReturn(Optional.of(User.builder().username(name).email(name + "@orka.test").taskEmails(false).build()));
+        }
+        aDayLater();
+        verify(mail, never()).send(any(MimeMessage.class));
+    }
+
+    @Test
+    void whoeverTheTaskWasTakenFromHearsNoMoreOfIt() throws Exception {
+        service.taskWaiting(asking.getId());
+        mailer.sendDue();
+        assignTo("dora");
+        assertThat(stored.values()).extracting(StoredNotification::getUsername).containsExactlyInAnyOrder("carl", "boss", "dora");
+        aDayLater();
+        verify(mail, times(2)).send(any(MimeMessage.class));
+        assignTo("ann");
+        assertThat(stored.values()).filteredOn(n -> n.getUsername().equals("ann")).singleElement().satisfies(n -> assertThat(n.getNextEmailAt()).isNotNull());
+    }
+
+    @Test
+    void aManagerWhoIsGivenTheTaskLaterIsEmailedTooUntilItIsTakenAway() {
+        service.taskWaiting(asking.getId());
+        assertThat(emailed()).doesNotContain("boss");
+        assignTo("boss");
+        assertThat(emailed()).contains("boss");
+        mailer.sendDue();
+        assignTo("dora");
+        aDayLater();
+        verify(mail, times(2)).send(any(MimeMessage.class)); // carl and dora
     }
 }

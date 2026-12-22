@@ -4,6 +4,9 @@ import com.Orka.notification.model.StoredNotification;
 import com.Orka.notification.service.PersonalNotifications;
 import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.StoredNotificationRepository;
+import com.Orka.repository.UserRepository;
+import com.Orka.user.User;
+import com.Orka.entities.runtime.StateRun;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
@@ -32,13 +35,14 @@ public class NotificationMailer {
     private final StoredNotificationRepository notifications;
     private final StateRunRepository stateRuns;
     private final JavaMailSender sender;
+    private final UserRepository users;
     private final TransactionTemplate transactions;
     private final String from;
     private final String orkaUrl;
     /** How long after an email the next reminder follows; zero for never. */
     private final Duration remindAfter;
 
-    public NotificationMailer(StoredNotificationRepository notifications, StateRunRepository stateRuns, JavaMailSender sender,
+    public NotificationMailer(StoredNotificationRepository notifications, StateRunRepository stateRuns, JavaMailSender sender, UserRepository users,
                               TransactionTemplate transactions, @Value("${notification.mail.from}") String from,
                               @Value("${notification.orka-url}") String orkaUrl,
                               @Value("${notification.remind-after:24h}") Duration remindAfter) {
@@ -46,6 +50,7 @@ public class NotificationMailer {
         this.notifications = notifications;
         this.stateRuns = stateRuns;
         this.sender = sender;
+        this.users = users;
         this.transactions = transactions;
         this.from = from;
         this.orkaUrl = orkaUrl;
@@ -63,9 +68,7 @@ public class NotificationMailer {
         if (notification.getNextEmailAt() == null) {
             return;
         }
-        boolean outdated = notification.getKind().equals(StoredNotification.TASK_WAITING)
-                && !PersonalNotifications.isWaiting(stateRuns.findById(notification.getStateRunId()).orElse(null));
-        if (outdated) {
+        if (!isWanted(notification)) {
             notification.setNextEmailAt(null);
             return;
         }
@@ -83,6 +86,18 @@ public class NotificationMailer {
             notification.setNextEmailAt(tries >= MAX_TRIES ? null : Instant.now().plus(Duration.ofMinutes(1L << (tries - 1))));
             log.warn("Email for notification {} failed on try {} of {}: {}", notification.getId(), tries, MAX_TRIES, e.getMessage());
         }
+    }
+
+    /** Asked again each time: a reminder goes out a day after it was planned. */
+    private boolean isWanted(StoredNotification notification) {
+        if (!users.findByUsername(notification.getUsername()).map(User::wantsTaskEmails).orElse(false)) {
+            return false;
+        }
+        if (!notification.getKind().equals(StoredNotification.TASK_WAITING)) {
+            return true;
+        }
+        StateRun stateRun = stateRuns.findById(notification.getStateRunId()).orElse(null);
+        return PersonalNotifications.isWaiting(stateRun) && PersonalNotifications.assigned(stateRun.getTaskRun()).contains(notification.getUsername());
     }
 
     /** No task data in here: email is not private. */

@@ -120,7 +120,7 @@ export function ShareDialog({ definition, onClose, onChanged }: { definition: De
   return (
     <Dialog title={`Share “${definition.name}”`} onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
-        <p className="text-muted">{definition.createdBy} made it and can always do everything. Managers see all its runs, and can pause, schedule and share it. Others see the runs they started or have a task in.</p>
+        <p className="text-muted">{definition.createdBy} made it and can always do everything. Managers see all its runs, and can pause, schedule and share it. Others see only the runs they started, and the tasks they were given.</p>
         <div className="space-y-2"><Grants grants={grants} roles={WORKFLOW_ROLES} onChange={setGrants} /></div>
         {message && <p role="alert" className="font-medium">{message.charAt(0).toUpperCase() + message.slice(1)}</p>}
         <button type="submit" className="btn btn-ink">Save</button>

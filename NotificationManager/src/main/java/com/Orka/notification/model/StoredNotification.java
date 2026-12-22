@@ -10,7 +10,7 @@ import java.util.UUID;
 @Entity
 @Table(name = "stored_notification",
         uniqueConstraints = @UniqueConstraint(name = "stored_notification_once", columnNames = {"username", "about"}),
-        indexes = @Index(name = "stored_notification_email", columnList = "nextEmailAt"))
+        indexes = {@Index(name = "stored_notification_email", columnList = "nextEmailAt"), @Index(name = "stored_notification_task", columnList = "taskRunId")})
 @Getter
 @Setter
 @NoArgsConstructor

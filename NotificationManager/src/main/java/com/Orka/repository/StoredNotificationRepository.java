@@ -7,10 +7,13 @@ import org.springframework.data.jpa.repository.Query;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 public interface StoredNotificationRepository extends JpaRepository<StoredNotification, UUID> {
-    boolean existsByUsernameAndAbout(String username, String about);
+    Optional<StoredNotification> findByUsernameAndAbout(String username, String about);
+
+    List<StoredNotification> findByTaskRunId(UUID taskRunId);
 
     List<StoredNotification> findTop50ByUsernameOrderByCreatedAtDesc(String username);
 

@@ -60,10 +60,19 @@ public class PersonalNotifications {
         }
         TaskRun taskRun = stateRun.getTaskRun();
         Set<String> assigned = assigned(taskRun);
-        for (String username : authorization.usersWith(Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId()))) {
+        String about = "waiting:" + stateRunId + ":" + stateRun.getEnteredAt();
+        Set<String> allowed = authorization.usersWith(Action.PROVIDE_INPUT, ResourceRef.taskRun(taskRun.getId()));
+        // Given to someone else meanwhile: whoever had it cannot even open it any more.
+        for (StoredNotification earlier : notifications.findByTaskRunId(taskRun.getId())) {
+            if (about.equals(earlier.getAbout()) && !allowed.contains(earlier.getUsername())) {
+                notifications.delete(earlier);
+                nudge(earlier.getUsername());
+            }
+        }
+        for (String username : allowed) {
             StoredNotification notification = new StoredNotification();
             notification.setKind(StoredNotification.TASK_WAITING);
-            notification.setAbout("waiting:" + stateRunId + ":" + stateRun.getEnteredAt());
+            notification.setAbout(about);
             notification.setTitle("\"" + taskRun.getTaskDefinitionName() + "\" is waiting for you");
             notification.setMessage("Step \"" + stateRun.getStateDefinition().getName() + "\" of " + name(taskRun.getWorkflowRun()) + within(stateRun.getStateDefinition().getAnswerWithin()));
             notification.setLink("/tasks/" + taskRun.getId());
@@ -141,7 +150,8 @@ public class PersonalNotifications {
                 && taskRun.getCurrentStateRun() != null && taskRun.getCurrentStateRun().getId().equals(stateRun.getId());
     }
 
-    private static Set<String> assigned(TaskRun taskRun) {
+    /** Those the task was given to, or meant for. */
+    public static Set<String> assigned(TaskRun taskRun) {
         Set<String> usernames = new HashSet<>();
         taskRun.getAuthorizations().stream()
                 .filter(grant -> grant.getAuthRole() == TASK_RUN_AUTH_ROLE.ASSIGNEE)
@@ -153,11 +163,18 @@ public class PersonalNotifications {
     }
 
     private void add(String username, StoredNotification notification, boolean alsoByEmail) {
-        if (notifications.existsByUsernameAndAbout(username, notification.getAbout())) {
+        StoredNotification told = notifications.findByUsernameAndAbout(username, notification.getAbout()).orElse(null);
+        // A manager of the run who was told already may be given the task only now.
+        if (told != null && (!alsoByEmail || told.getEmailTo() != null)) {
             return;
         }
-        notification.setUsername(username);
-        notification.setCreatedAt(Instant.now());
+        if (told != null) {
+            notification = told;
+            notification.setReadAt(null);
+        } else {
+            notification.setUsername(username);
+            notification.setCreatedAt(Instant.now());
+        }
         User user = users.findByUsername(username).orElse(null);
         if (alsoByEmail && mailEnabled && user != null && user.getEmail() != null && user.wantsTaskEmails()) {
             notification.setEmailTo(user.getEmail());

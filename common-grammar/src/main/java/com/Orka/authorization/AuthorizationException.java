@@ -12,11 +12,21 @@ public class AuthorizationException extends RuntimeException {
     }
 
     public static AuthorizationException notFound(ResourceRef resource) {
-        return new AuthorizationException(Reason.NOT_FOUND, resource.type() + " not found");
+        return new AuthorizationException(Reason.NOT_FOUND, name(resource) + " not found");
     }
 
     public static AuthorizationException forbidden(Action action, ResourceRef resource) {
-        return new AuthorizationException(Reason.FORBIDDEN, "not allowed to " + action + " on " + resource.type());
+        return new AuthorizationException(Reason.FORBIDDEN, "you may not " + switch (action) {
+            case VIEW -> "see";
+            case START_RUN -> "start";
+            case PROVIDE_INPUT -> "answer";
+            case MANAGE_ACCESS -> "manage";
+        } + " this " + name(resource));
+    }
+
+    /** These messages reach people. */
+    private static String name(ResourceRef resource) {
+        return resource.type().name().toLowerCase(java.util.Locale.ROOT).replace('_', ' ');
     }
 
     public Reason reason() {
