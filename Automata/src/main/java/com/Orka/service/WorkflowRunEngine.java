@@ -67,10 +67,11 @@ public class WorkflowRunEngine {
         if(workflowRun.getStartedAt() == null)
             workflowRun.setStartedAt(Instant.now());
 
-        advanceTasks(workflowRun);
+        boolean settled = advanceTasks(workflowRun);
 
         EvaluationContext evaluationContext = new EvaluationContext(workflowRun,workflowRun.getWorkflowDefinition());
-        String endless = endlessReason(workflowRun);
+        String endless = settled ? endlessReason(workflowRun)
+                : "The conditions of this workflow lead round in circles, so it never comes to rest. " + whereTheyAre(workflowRun);
         if(endless != null){
             finish(workflowRun, WorkflowRunStatus.FAILED, endless);
             return workflowRunRepository.save(workflowRun);
@@ -166,10 +167,12 @@ public class WorkflowRunEngine {
 
     /**
      * One task's move can satisfy a condition of a task that was already checked, and no further event
-     * would arrive for it. So repeat until nothing moves; the cap stops definitions that cycle.
+     * would arrive for it. So repeat until nothing moves.
+     *
+     * @return false when it never comes to rest: the conditions lead round in circles without anyone doing anything
      */
-    private void advanceTasks(WorkflowRun workflowRun){
-        int maxPasses = 1 + workflowRun.getTaskRuns().stream().mapToInt(taskRun -> taskRun.getStateRuns().size()).sum();
+    private boolean advanceTasks(WorkflowRun workflowRun){
+        int maxPasses = 1 + 2 * workflowRun.getTaskRuns().stream().mapToInt(taskRun -> taskRun.getStateRuns().size()).sum();
         for(int pass = 0; pass < maxPasses; pass++){
             workflowRun.getTaskRuns().stream()
                     .flatMap(taskRun -> taskRun.getStateRuns().stream())
@@ -179,9 +182,18 @@ public class WorkflowRunEngine {
                 moved |= taskRunEngine.update(taskRun);
             }
             if(!moved)
-                return;
+                return true;
         }
-        log.warn("Workflow run {} still changing after {} passes; its conditions probably form a cycle", workflowRun.getId(), maxPasses);
+        log.warn("Workflow run {} still changing after {} passes; its conditions form a cycle", workflowRun.getId(), maxPasses);
+        return false;
+    }
+
+    private static String whereTheyAre(WorkflowRun workflowRun){
+        return workflowRun.getTaskRuns().stream().filter(taskRun -> taskRun.getStateRuns().stream().anyMatch(stateRun -> stateRun.getVisits() != null && stateRun.getVisits() > 1))
+                .map(taskRun -> "Task \"%s\" keeps changing between %s.".formatted(taskRun.getTaskDefinitionName(), taskRun.getStateRuns().stream()
+                        .filter(stateRun -> stateRun.getVisits() != null && stateRun.getVisits() > 1)
+                        .map(stateRun -> "\"" + stateRun.getStateDefinition().getName() + "\"").collect(Collectors.joining(" and "))))
+                .collect(Collectors.joining(" "));
     }
 
     /** A loop that no person is part of can go on for ever, running its scripts again and again. */

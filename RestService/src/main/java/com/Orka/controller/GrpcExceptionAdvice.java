@@ -24,7 +24,10 @@ public class GrpcExceptionAdvice {
         if (status >= 500) {
             log.error("Backend call failed: {}", e.getStatus(), e);
         }
-        String message = Objects.toString(e.getStatus().getDescription(), e.getStatus().getCode().name());
+        // Technical details are for the log. People need to know what to do.
+        String message = status == 503 ? "A part of Orka is starting or cannot be reached. Try again in a moment."
+                : status >= 500 ? "Something went wrong in Orka. The log of RestService says what."
+                : Objects.toString(e.getStatus().getDescription(), e.getStatus().getCode().name());
         ProtoHttpResponse body = ProtoHttpResponse.newBuilder().setStatusCode(status).setError(message).build();
         return ResponseEntity.status(status).body(body);
     }

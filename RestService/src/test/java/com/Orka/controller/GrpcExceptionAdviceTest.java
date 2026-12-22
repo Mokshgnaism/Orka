@@ -18,14 +18,15 @@ class GrpcExceptionAdviceTest {
 
         assertThat(response.getStatusCode().value()).isEqualTo(500);
         assertThat(response.getBody().getStatusCode()).isEqualTo(500);
-        assertThat(response.getBody().getError()).isEqualTo("boom");
+        assertThat(response.getBody().getError()).isNotBlank().doesNotContain("boom");
     }
 
     @Test
     void backendStatusCodesKeepTheirHttpMeaning() {
         assertThat(advice.handle(Status.INVALID_ARGUMENT.asRuntimeException()).getStatusCode().value()).isEqualTo(400);
         assertThat(advice.handle(Status.NOT_FOUND.asRuntimeException()).getStatusCode().value()).isEqualTo(404);
+        assertThat(advice.handle(Status.NOT_FOUND.withDescription("no such run").asRuntimeException()).getBody().getError()).isEqualTo("no such run");
         assertThat(advice.handle(Status.UNAVAILABLE.withDescription("rm down").asRuntimeException()).getBody().getError())
-                .isEqualTo("rm down");
+                .contains("Try again").doesNotContain("rm down");
     }
 }

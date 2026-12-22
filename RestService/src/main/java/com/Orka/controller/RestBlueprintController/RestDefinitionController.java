@@ -35,9 +35,11 @@ public class RestDefinitionController {
         try {
             return ResponseEntity.ok(definitionManagerClient.createWorkflowDefinition(request));
         } catch (StatusRuntimeException e) {
-            String message = String.valueOf(e.getStatus().getDescription());
+            if (GrpcStatusMapper.httpStatus(e) >= 500) {
+                throw e; // GrpcExceptionAdvice answers
+            }
             return ResponseEntity.status(GrpcStatusMapper.httpStatus(e))
-                    .body(CreateWorkflowDefinitionResponse.newBuilder().setJson(message).build());
+                    .body(CreateWorkflowDefinitionResponse.newBuilder().setJson(String.valueOf(e.getStatus().getDescription())).build());
         }
     }
 

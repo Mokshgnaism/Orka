@@ -63,6 +63,7 @@ function Start-Container([string]$Name, [string[]]$Options) {
 
 $started = New-Object Collections.ArrayList
 $containers = New-Object Collections.ArrayList
+$web = $null
 foreach ($port in 4536, 9090, 7070, 4646, 8080) { if (Test-Port $port) { throw "Port $port is in use. Orka may already be running at http://localhost:8080" } }
 if (-not (Test-Port 5432)) { throw 'PostgreSQL is not running on port 5432.' }
 
@@ -105,11 +106,24 @@ try {
     Wait-Port 4536 RestService; Wait-Port 4646 NotificationManager
     Write-Host 'Orka is running. Open http://localhost:8080  (Ctrl+C stops it)' -ForegroundColor Green
     if ($localMail) { Write-Host 'Its emails, sign-in codes included, arrive at http://localhost:8025' }
-    Push-Location frontend
-    & node node_modules\vite\bin\vite.js
-    Pop-Location
+    $web = Start-Process node -ArgumentList 'node_modules\vite\bin\vite.js' -WorkingDirectory frontend -NoNewWindow -PassThru
+    # Looks after the services until the web application ends or Ctrl+C is pressed.
+    $restarts = @{}
+    while (-not $web.HasExited) {
+        Start-Sleep 2
+        foreach ($s in @($started)) {
+            if (-not $s.Process.HasExited) { continue }
+            $started.Remove($s)
+            $restarts[$s.Name] = 1 + $restarts[$s.Name]
+            Copy-Item "logs\$($s.Name).log" "logs\$($s.Name).previous.log" -Force -ErrorAction SilentlyContinue
+            if ($restarts[$s.Name] -gt 5) { Write-Host "$($s.Name) stopped again and stays off. See logs\$($s.Name).previous.log" -ForegroundColor Red; continue }
+            Write-Host "$($s.Name) stopped. Starting it again; what it said before is in logs\$($s.Name).previous.log" -ForegroundColor Yellow
+            Start-OrkaService $s.Name
+        }
+    }
 }
 finally {
+    if ($web -and -not $web.HasExited) { Stop-Process -Id $web.Id -Force }
     foreach ($s in $started) { if (-not $s.Process.HasExited) { Stop-Process -Id $s.Process.Id -Force } }
     foreach ($name in $containers) { & docker stop $name | Out-Null }
     Write-Host 'Stopped.'
