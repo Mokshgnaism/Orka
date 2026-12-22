@@ -5,6 +5,7 @@ import com.Orka.entities.condition.AtomicCondition;
 import com.Orka.entities.condition.Condition;
 import com.Orka.entities.condition.atomic.*;
 import com.Orka.entities.datareference.*;
+import com.Orka.entities.definition.Secret;
 import com.Orka.entities.definition.StateDefinition;
 import com.Orka.entities.definition.TaskDefinition;
 import com.Orka.entities.definition.WorkflowDefinition;
@@ -72,6 +73,14 @@ public final class DefinitionValidator {
                     named(state.getScriptDefinition().getDockerImage(), "The container image of " + where);
                     if (state.getScriptDefinition().getEnvironmentVariables().contains(null)) {
                         throw new IllegalArgumentException(where + " uses an environment variable that is no variable of the workflow");
+                    }
+                    for (String secret : state.getScriptDefinition().secretNames()) {
+                        if (!Secret.NAME.matcher(secret).matches()) {
+                            throw new IllegalArgumentException(where + ": '" + secret + "' is not the name of a secret");
+                        }
+                        if (state.getScriptDefinition().getEnvironmentVariables().stream().anyMatch(variable -> variable.getName().equals(secret))) {
+                            throw new IllegalArgumentException(where + " uses both a secret and a variable named '" + secret + "'");
+                        }
                     }
                 }
             }

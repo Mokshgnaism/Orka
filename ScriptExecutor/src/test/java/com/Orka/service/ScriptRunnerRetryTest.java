@@ -52,7 +52,9 @@ class ScriptRunnerRetryTest {
     private final ScriptExecutionRepository executions = mock(ScriptExecutionRepository.class);
     private final DockerScriptExecutor docker = mock(DockerScriptExecutor.class);
     private final ScriptCompletionService completion = mock(ScriptCompletionService.class);
-    private final ScriptRunner runner = new ScriptRunner(states, executions, docker, completion, new Direct(), new TransactionTemplate(mock(PlatformTransactionManager.class)), 2);
+    private final com.Orka.repository.SecretRepository secrets = mock(com.Orka.repository.SecretRepository.class);
+    private final com.Orka.util.SecretBox box = new com.Orka.util.SecretBox("a key for tests that is long enough to be one");
+    private final ScriptRunner runner = new ScriptRunner(states, executions, docker, completion, new Direct(), new TransactionTemplate(mock(PlatformTransactionManager.class)), 2, secrets, box);
     private final WorkflowRun run = new WorkflowRun();
     private final StateRun state = new StateRun();
     private final List<ScriptExecution> stored = new ArrayList<>();
@@ -62,6 +64,9 @@ class ScriptRunnerRetryTest {
         when(completion.startRetry(any(), any())).thenAnswer(call -> call.<ScriptJob>getArgument(0).nextAttempt(UUID.randomUUID()));
         when(docker.execute(any())).thenReturn(SUCCESS);
         run.setStatus(WorkflowRunStatus.RUNNING);
+        com.Orka.entities.definition.WorkflowDefinition workflow = new com.Orka.entities.definition.WorkflowDefinition();
+        workflow.setCreatorName("ann");
+        run.setWorkflowDefinition(workflow);
         StateDefinition definition = new StateDefinition();
         definition.setScriptDefinition(ScriptDefinition.builder().dockerImage("i").entryCommand("c").maxRetries(1).build());
         TaskRun task = new TaskRun();
@@ -166,5 +171,22 @@ class ScriptRunnerRetryTest {
         runner.recover();
         verify(docker, never()).execute(any());
         verify(completion, never()).announce(any(), any());
+    }
+
+    @Test
+    void aScriptGetsTheSecretsOfWhoeverPublishedTheWorkflow() {
+        com.Orka.entities.definition.Secret token = new com.Orka.entities.definition.Secret();
+        token.setSealed(box.seal("ann", "TOKEN", "s3cret"));
+        when(secrets.findByOwnerAndName("ann", "TOKEN")).thenReturn(Optional.of(token));
+        state.getStateDefinition().getScriptDefinition().setSecrets("TOKEN");
+        runner.start(state.getId());
+        verify(docker).execute(argThat(job -> "s3cret".equals(job.secrets().get("TOKEN")) && !job.toString().contains("s3cret")));
+    }
+
+    @Test
+    void aMissingSecretIsSaidByName() {
+        state.getStateDefinition().getScriptDefinition().setSecrets("NOPE");
+        runner.start(state.getId());
+        verify(docker).execute(argThat(job -> job.problem().contains("NOPE") && job.secrets().isEmpty()));
     }
 }

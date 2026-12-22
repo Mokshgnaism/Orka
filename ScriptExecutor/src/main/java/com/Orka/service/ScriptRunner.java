@@ -20,7 +20,10 @@ import com.Orka.entities.runtime.StateRun;
 import com.Orka.entities.runtime.WorkflowRun;
 import com.Orka.internal.VariableDefinition;
 import com.Orka.repository.ScriptExecutionRepository;
+import com.Orka.entities.definition.Secret;
+import com.Orka.repository.SecretRepository;
 import com.Orka.repository.StateRunRepository;
+import com.Orka.util.SecretBox;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -49,6 +52,8 @@ public class ScriptRunner {
     private final ScriptCompletionService scriptCompletionService;
     private final ExecutorService executorService;
     private final TransactionTemplate transactions;
+    private final SecretRepository secrets;
+    private final SecretBox secretBox;
     /** Scripts beyond this many wait for their turn. */
     private final Semaphore turns;
     /** What this program is running or about to run, by execution. */
@@ -56,7 +61,10 @@ public class ScriptRunner {
 
     public ScriptRunner(StateRunRepository stateRunRepository, ScriptExecutionRepository scriptExecutionRepository,
                         DockerScriptExecutor dockerScriptExecutor, ScriptCompletionService scriptCompletionService,
-                        ExecutorService executorService, TransactionTemplate transactions, @Value("${orka.script.parallel:4}") int parallel) {
+                        ExecutorService executorService, TransactionTemplate transactions, @Value("${orka.script.parallel:4}") int parallel,
+                        SecretRepository secrets, SecretBox secretBox) {
+        this.secrets = secrets;
+        this.secretBox = secretBox;
         this.stateRunRepository = stateRunRepository;
         this.scriptExecutionRepository = scriptExecutionRepository;
         this.dockerScriptExecutor = dockerScriptExecutor;
@@ -112,10 +120,28 @@ public class ScriptRunner {
         execution.setStartedAt(Instant.now());
         execution.setHeartbeatAt(Instant.now());
         execution = scriptExecutionRepository.saveAndFlush(execution);
-        return new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
+        ScriptJob job = new ScriptJob(execution.getId(), stateRun.getId(), definition.getDockerImage(),
                 definition.getEntryCommand(), environment(definition, stateRun.getTaskRun().getWorkflowRun()),
                 stateRun.getInput(), timeout(definition.getTimeout()),
                 number, definition.getMaxRetries() == null ? 0 : definition.getMaxRetries());
+        return withSecrets(job, definition, stateRun.getTaskRun().getWorkflowRun().getWorkflowDefinition().getCreatorName());
+    }
+
+    /** Whoever published the workflow gave its scripts access to their own secrets. */
+    private ScriptJob withSecrets(ScriptJob job, ScriptDefinition definition, String owner) {
+        Map<String, String> values = new LinkedHashMap<>();
+        for (String name : definition.secretNames()) {
+            Secret secret = secrets.findByOwnerAndName(owner, name).orElse(null);
+            if (secret == null) {
+                return job.withSecrets(Map.of(), "the secret " + name + " does not exist; " + owner + " can add it in the settings");
+            }
+            try {
+                values.put(name, secretBox.open(owner, name, secret.getSealed()));
+            } catch (IllegalStateException e) {
+                return job.withSecrets(Map.of(), "the secret " + name + " could not be read: " + e.getMessage());
+            }
+        }
+        return values.isEmpty() ? job : job.withSecrets(values, null);
     }
 
     /** False once the run is over or the task is somewhere else. */

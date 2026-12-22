@@ -56,6 +56,7 @@ export function toDefinition(doc: Doc): Definition {
   const script = (s: Script): Definition => ({
     scriptName: s.name, dockerImage: s.image, version: s.version, entryCommand: s.command, timeout: s.timeout, maxRetries: s.maxRetries,
     environmentVariables: s.env.map((id) => ({ name: variableName(id) })),
+    ...(s.secrets?.length ? { secrets: s.secrets } : {}),
   });
   const grants = (list: Grant[]): Json => list.map((g) => ({ username: g.username, authorization: g.role }));
 
@@ -127,6 +128,10 @@ class Reader {
     return v as T;
   }
   child(name: string): Reader { return Reader.of(this.raw(name), `${this.where} / ${name}`); }
+  texts(name: string): string[] {
+    const items = this.raw(name);
+    return Array.isArray(items) ? items.filter((x) => typeof x === 'string') : [];
+  }
   list(name: string): Reader[] {
     const v = this.raw(name) ?? [];
     if (!Array.isArray(v)) throw new Error(`${this.where}: "${name}" should be a list`);
@@ -168,6 +173,7 @@ export function fromDefinition(json: Json): Doc {
           name: sd.text('scriptName'), image: sd.text('dockerImage'), command: sd.text('entryCommand'), version: sd.number('version'),
           timeout: sd.number('timeout'), maxRetries: sd.number('maxRetries'),
           env: sd.list('environmentVariables').map((e) => variable(e.text('name'), where)),
+          ...(sd.texts('secrets').length > 0 ? { secrets: sd.texts('secrets') } : {}),
         } : null,
       };
       doc.states.push(state);

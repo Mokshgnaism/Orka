@@ -21,6 +21,8 @@ export interface Script {
   timeout: number; maxRetries: number;
   /** Ids of the workflow variables passed as environment variables. */
   env: string[];
+  /** Names of the publisher's secrets it gets. Left out when there are none. */
+  secrets?: string[];
 }
 export interface State {
   id: string; task: string; name: string; internal: InternalState; priority: number;

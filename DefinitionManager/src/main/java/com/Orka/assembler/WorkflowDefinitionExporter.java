@@ -77,7 +77,7 @@ public final class WorkflowDefinitionExporter {
         if (script != null) {
             ScriptDefinition.Builder out = ScriptDefinition.newBuilder().setScriptName(text(script.getScriptName())).setDockerImage(text(script.getDockerImage()))
                     .setVersion(number(script.getVersion())).setEntryCommand(text(script.getEntryCommand()))
-                    .setTimeout(number(script.getTimeout())).setMaxRetries(number(script.getMaxRetries()));
+                    .setTimeout(number(script.getTimeout())).setMaxRetries(number(script.getMaxRetries())).addAllSecrets(script.secretNames());
             each(script.getEnvironmentVariables()).stream().filter(Objects::nonNull).forEach(variable -> out.addEnvironmentVariables(variable(variable)));
             builder.setScriptDefinition(out);
         }

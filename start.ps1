@@ -51,6 +51,12 @@ if (-not (Test-Path orka.env)) {
         '#ORKA_AUTHORIZATION_MANAGER=localhost:6060'
     ) | Set-Content orka.env -Encoding ascii
 }
+# Added to files from before there were secrets. Losing this key means entering all secrets again.
+if (-not (Select-String -Path orka.env -Pattern '^\s*ORKA_SECRET_KEY\s*=' -Quiet)) {
+    $bytes = New-Object byte[] 48
+    $random = [Security.Cryptography.RandomNumberGenerator]::Create(); $random.GetBytes($bytes); $random.Dispose()
+    Add-Content orka.env -Encoding ascii -Value @('', '# Encrypts the secrets that people keep for their scripts. Without it they cannot be read again.', "ORKA_SECRET_KEY=$([Convert]::ToBase64String($bytes))")
+}
 foreach ($line in Get-Content orka.env) {
     if ($line -match '^\s*([A-Z_]+)\s*=\s*(.*?)\s*$' -and -not [Environment]::GetEnvironmentVariable($Matches[1])) {
         [Environment]::SetEnvironmentVariable($Matches[1], $Matches[2])

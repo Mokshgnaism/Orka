@@ -114,7 +114,7 @@ docker compose version
 
 Docker Compose runs a complete Orka, with its own database. Only the web application and the local mailbox can be reached from outside the containers, and only from this computer.
 
-`orka.env` holds the settings. `start.cmd` creates it on its first start; it must contain at least `ORKA_JWT_SECRET`, a random text of 32 characters or more.
+`orka.env` holds the settings. `start.cmd` creates it on its first start; it must contain at least `ORKA_JWT_SECRET` and, for secrets of scripts, `ORKA_SECRET_KEY`: two different random texts of 32 characters or more.
 
 ```powershell
 .\mvnw.cmd package -DskipTests
@@ -152,7 +152,7 @@ To send real email, fill in the `MAIL_*` lines in `orka.env` and start again. `s
 | A task of a run | What went in and came out, and the log of its scripts, also while they run |
 | Runs, Tasks, Definitions | Lists over all workflows |
 | Builder | Draw a workflow |
-| Alerts, Settings | What happened, whether Orka may email you about it, and light or dark colours |
+| Alerts, Settings | What happened, whether Orka may email you about it, secrets for your scripts, and light or dark colours |
 
 Publishing a workflow again under the same name makes a new version of it. Pause and schedule belong to the workflow and stay.
 
@@ -339,6 +339,7 @@ All run routes require the `JWT_COOKIE` cookie.
 | `POST` | `/api/run/task/{id}/retry` | Do the state a task halted in again; a failed run goes on. For the managers of the run |
 | `PUT` | `/api/run/task/{id}/assignees` | Give a task to `{"assignees": ["bob"]}` and nobody else. For the managers of the run |
 | `GET` | `/api/run/task/{id}/logs` | Every try of the task's scripts with what it printed, also while it runs |
+| `GET`, `PUT`, `DELETE` | `/api/secrets`, `/api/secrets/{name}` | One's own secrets for scripts. `PUT` takes `{"value"}`; `GET` only gives names |
 | `GET`, `PUT`, `DELETE` | `/api/drafts`, `/api/drafts/{id}` | One's own drafts: `{"name", "document"}`, with an id chosen by the client |
 | `GET` | `/api/users?q=` | Up to 8 usernames that begin with the text |
 | `GET` | `/api/health` | Which services were heard of in the last 35 seconds |
@@ -510,6 +511,7 @@ Service configuration is stored in each module's `src/main/resources/application
 | `MAIL_SMTP_STARTTLS` | `false` | RestService, NotificationManager | Enables SMTP STARTTLS |
 | `PG_USER`, `PG_PASSWORD` | the development account | All JPA services | Database account. Set your own outside development |
 | `ORKA_BIND` | `127.0.0.1` | All services with a port | Address to listen on |
+| `ORKA_SECRET_KEY` | empty; `start.cmd` creates one | RestService, ScriptExecutor | Encrypts secrets for scripts, 32 characters or more. Without it none can be stored; when it is lost they have to be entered again |
 | `ORKA_SIGN_UP_DOMAINS` | empty | RestService | Email domains that may create an account, separated by commas; empty for any |
 | `ORKA_CODES_PER_HOUR` | `60` | RestService | Sign-in codes that people behind one network address can ask for in an hour, together |
 | `ORKA_AUTHORIZATION_MANAGER` | empty | RunManager, DefinitionManager, NotificationManager | Address of AuthorizationManager, when it is used |
@@ -675,6 +677,8 @@ How a script runs:
 
   The same condition works in other tasks and in the workflow's `failedCondition`.
 - Declared environment variables take the workflow run's value, or their default when the run has none.
+- `secrets` lists names of secrets that the publisher of the workflow has saved in the settings. The script gets them as environment variables. They are stored encrypted with `ORKA_SECRET_KEY`, never leave Orka again except to a script, and are replaced by `***` in logs. Someone who publishes a copy of the workflow needs secrets of their own.
+- An image is downloaded before the time limit begins.
 
 Guidelines:
 

@@ -291,3 +291,21 @@ test('a run is started again as it was', async ({ page }) => {
   await expect(page).toHaveURL(/\/runs\/r1/);
   expect(sent.at(-1)!.body.taskRunAuthorization[0].taskRunAuthorizations.map((a: any) => a.username)).toEqual(['bob', 'carol']);
 });
+
+test('secrets go in, and only their names come out', async ({ page }) => {
+  const kept: { name: string; updatedAt: string }[] = [];
+  const sent = await fakeOrka(page, { '/api/secrets': () => ({ secrets: kept }), '/api/secrets/API_KEY': () => { kept.push({ name: 'API_KEY', updatedAt: minutesAgo(0) }); return {}; } });
+  await page.goto('/settings');
+  await page.getByLabel('Name', { exact: true }).fill('API_KEY');
+  await page.getByLabel('Value').fill('s3cret');
+  await page.getByRole('button', { name: 'Save secret' }).click();
+  await expect(page.getByRole('list', { name: 'Your secrets' })).toContainText('API_KEY');
+  await expect(page.getByLabel('Value')).toHaveValue('');
+  expect(sent.at(-1)!.body).toEqual({ value: 's3cret' });
+  await page.screenshot({ path: 'test-results/secrets.png' });
+  await page.goto('/builder');
+  await page.locator('.react-flow__node[aria-label="State Place order"]').click();
+  await page.getByLabel('API_KEY').check();
+  await page.getByRole('button', { name: 'JSON' }).click();
+  expect(JSON.parse(await page.getByRole('dialog').getByLabel('JSON', { exact: true }).inputValue()).taskDefinitions[1].states[0].scriptDefinition.secrets).toEqual(['API_KEY']);
+});

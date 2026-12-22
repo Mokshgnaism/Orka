@@ -31,6 +31,9 @@ public class ScriptDefinition {
 
     Integer timeout ; // in seconds; null or 0 means the ScriptExecutor default
 
+    /** Names of the creator's secrets it gets, separated by commas; null for none. */
+    @Column(columnDefinition = "text")
+    String secrets;
     Integer maxRetries; // runs after the first failed one; null or 0 means no retry
 
     @ManyToMany(cascade = {CascadeType.DETACH, CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REFRESH})
@@ -40,4 +43,8 @@ public class ScriptDefinition {
             inverseJoinColumns = @JoinColumn(name = "variable_id")
     )
     List<VariableDefinition> environmentVariables;
+
+    public List<String> secretNames() {
+        return secrets == null || secrets.isBlank() ? List.of() : List.of(secrets.split(","));
+    }
 }

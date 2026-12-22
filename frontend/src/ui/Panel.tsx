@@ -4,6 +4,9 @@ import type { Atom } from '../model/condition';
 import { incoming, nodeType, uniqueName } from '../model/graph';
 import { fromFields, toFields, type Field } from '../model/schema';
 import { COMPLETED, FAILED, kindOf, newId, type Doc, type Grant, type Kind, type Mapping, type Source, type State, type Variable, type VariableType, type Wire } from '../model/types';
+import { secrets } from '../api';
+import { useLive } from '../live';
+import { Link } from '../router';
 import { useStore } from '../store';
 import { setKind } from './add';
 import { AtomFields, ConditionEditor, KindSelect } from './ConditionEditor';
@@ -212,9 +215,25 @@ function ScriptSection({ state, set }: { state: State; set: (change: Partial<Sta
             ))}
           </fieldset>
         )}
+        <Secrets chosen={script.secrets ?? []} onChange={(secrets) => update({ secrets: secrets.length ? secrets : undefined })} />
       </Section>
       <Section title="Results" hint="The fields the script writes, so wires can check them."><Fields schema={state.outputSchema} onChange={(outputSchema) => set({ outputSchema }, 'results')} /></Section>
     </>
+  );
+}
+
+/** Passwords and keys for the script. Only their names are part of the workflow. */
+function Secrets({ chosen, onChange }: { chosen: string[]; onChange: (names: string[]) => void }) {
+  const mine = useLive(secrets, '', 60_000).data;
+  if (!mine) return null;
+  const names = [...new Set([...mine.map((s) => s.name), ...chosen])];
+  return (
+    <fieldset><legend className="mb-1 font-medium">Secrets it can use</legend>
+      {names.map((name) => (
+        <label key={name} className="flex items-center gap-2"><input type="checkbox" checked={chosen.includes(name)} onChange={(e) => onChange(e.target.checked ? [...chosen, name] : chosen.filter((x) => x !== name))} />{name}{!mine.some((s) => s.name === name) && <span className="text-xs" style={{ color: 'var(--failed)' }}>you have no such secret</span>}</label>
+      ))}
+      <p className="text-xs text-muted">{names.length === 0 ? 'Passwords and keys do not belong in the command. ' : 'The script reads them as environment variables, such as $NAME. '}<Link to="/settings" className="link">{names.length === 0 ? 'Add a secret in the settings' : 'Manage secrets'}</Link></p>
+    </fieldset>
   );
 }
 

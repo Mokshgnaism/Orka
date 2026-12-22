@@ -35,7 +35,7 @@ export function Dashboard() {
           <p className="mb-4 max-w-prose text-muted">A workflow says who is asked what, which scripts run, and what leads to what. Begin with an example and press “Try it”, or with an empty one.</p>
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {[...EXAMPLES, { name: 'Empty workflow', hint: 'Draw your own from the start', make: emptyDoc }].map((x) => (
-              <li key={x.name}><button type="button" className="h-full w-full rounded-lg border border-line p-4 text-left hover:border-accent hover:bg-sunken" onClick={() => { useStore.getState().load(x.make()); navigate('/builder'); }}><span className="block font-semibold text-accent">{x.name}</span><span className="mt-1 block text-muted">{x.hint}</span></button></li>
+              <li key={x.name}><button type="button" className="flex h-full w-full flex-col items-start rounded-lg border border-line p-4 text-left hover:border-accent hover:bg-sunken" onClick={() => { useStore.getState().load(x.make()); navigate('/builder'); }}><span className="block font-semibold text-accent">{x.name}</span><span className="mt-1 block text-muted">{x.hint}</span></button></li>
             ))}
           </ul>
           {data.workflows.length > 0 && <p className="mt-4"><Link to="/workflows" className="link">Or start one of the {data.workflows.length} workflows you can see</Link></p>}

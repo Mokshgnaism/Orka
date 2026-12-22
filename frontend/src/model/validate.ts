@@ -53,6 +53,8 @@ export function validate(doc: Doc): Problem[] {
       if (!s.script.command.trim()) error(`The script of "${s.name}" has no command`, s.id);
       if (!(s.script.maxRetries >= 0 && s.script.maxRetries <= 100)) error(`Retries of "${s.name}" must be between 0 and 100`, s.id);
       if (!(s.script.timeout >= 0)) error(`The time limit of "${s.name}" cannot be negative`, s.id);
+      const both = s.script.secrets?.find((name) => doc.variables.some((v) => s.script!.env.includes(v.id) && v.name === name));
+      if (both) error(`The script of "${s.name}" uses both a secret and a variable called "${both}"`, s.id);
       if (s.script.env.some((id) => !variableIds.has(id))) error(`The script of "${s.name}" uses a deleted variable`, s.id);
     }
     for (const m of s.mappings) {

@@ -41,6 +41,15 @@ public class DockerScriptExecutor {
     }
 
     public ScriptOutcome execute(ScriptJob job) {
+        ScriptOutcome outcome = executeOnce(job);
+        LiveOutput live = job.live();
+        return new ScriptOutcome(outcome.exitCode(), live.withoutSecrets(outcome.stdout()), live.withoutSecrets(outcome.stderr()), outcome.output(), live.withoutSecrets(outcome.error()));
+    }
+
+    private ScriptOutcome executeOnce(ScriptJob job) {
+        if (job.problem() != null) {
+            return ScriptOutcome.failure(job.problem());
+        }
         // A leading '-' would be read by docker as an option (e.g. --privileged), not as an image.
         if (job.image() == null || job.image().isBlank() || job.image().startsWith("-")) {
             return ScriptOutcome.failure("invalid docker image: '" + job.image() + "'");
@@ -53,7 +62,7 @@ public class DockerScriptExecutor {
             }
             workspace = Files.createTempDirectory("orka-" + job.executionId());
             OBJECT_MAPPER.writeValue(workspace.resolve("input.json").toFile(), job.input());
-            Files.writeString(workspace.resolve("command.sh"), script(job.command(), job.environment()));
+            Files.writeString(workspace.resolve("command.sh"), script(job.command(), together(job.environment(), job.secrets())));
 
             String container = container(job.executionId());
             // The command goes in a file: passing it as an argument loses its double quotes on Windows.
@@ -125,6 +134,12 @@ public class DockerScriptExecutor {
             error = "script did not write " + ExecutionContract.OUTPUT_FILE;
         }
         return new ScriptOutcome(result.exitCode(), result.stdout(), result.stderr(), output, error);
+    }
+
+    private static Map<String, String> together(Map<String, String> environment, Map<String, String> secrets) {
+        Map<String, String> all = new java.util.LinkedHashMap<>(environment);
+        all.putAll(secrets);
+        return all;
     }
 
     static String script(String command, Map<String, String> environment) {

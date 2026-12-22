@@ -171,7 +171,7 @@
       "version": 2,
       "entryCommand": "echo",
       "timeout": 9,
-      "maxRetries": 4,
+      "maxRetries": 4, "secrets": ["API_KEY", "OTHER"],
       "environmentVariables": [
        {
         "name": "LIMIT",

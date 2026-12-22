@@ -21,4 +21,7 @@ message ScriptDefinition {
 
   // How many more times to run the script after it fails. 0 means no retry.
   int32 max_retries = 7;
+
+  // Names of secrets of the workflow's creator. The script gets them as environment variables.
+  repeated string secrets = 8;
 }

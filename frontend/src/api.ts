@@ -80,6 +80,12 @@ export async function publish(doc: Doc): Promise<string> {
   return (await call('/create/workflowDefinition', toSource(doc))).workflowDefinitionId;
 }
 
+// ---- secrets ----
+export interface SecretItem { name: string; updatedAt: string }
+export const secrets = async (): Promise<SecretItem[]> => (await call('/api/secrets')).secrets ?? [];
+export const saveSecret = (name: string, value: string) => call(`/api/secrets/${encodeURIComponent(name)}`, { value }, 'PUT');
+export const deleteSecret = (name: string) => call(`/api/secrets/${encodeURIComponent(name)}`, undefined, 'DELETE');
+
 // ---- drafts ----
 export interface DraftItem { id: string; name: string; updatedAt: string }
 export const drafts = async (): Promise<DraftItem[]> => (await call('/api/drafts')).drafts ?? [];

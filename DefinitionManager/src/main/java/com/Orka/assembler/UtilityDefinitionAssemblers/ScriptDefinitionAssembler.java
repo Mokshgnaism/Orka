@@ -70,6 +70,7 @@ public class ScriptDefinitionAssembler {
                         .dockerImage(dockerImage)
                         .timeout(timeout)
                         .maxRetries(maxRetries)
+                        .secrets(scriptDefinitionDTO.getSecretsCount() == 0 ? null : String.join(",", new java.util.LinkedHashSet<>(scriptDefinitionDTO.getSecretsList())))
                         .environmentVariables(environmentVariables)
                         .build();
 

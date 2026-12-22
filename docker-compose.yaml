@@ -9,6 +9,8 @@ x-environment: &environment
   PG_PASSWORD: ${PG_PASSWORD:-Mokshgna@123}
   KAFKA_ADDRESS: kafka:9092
   ORKA_BIND: 0.0.0.0
+  # Encrypts people's secrets for scripts; without it none can be stored.
+  ORKA_SECRET_KEY: ${ORKA_SECRET_KEY:-}
   JAVA_TOOL_OPTIONS: -Xmx384m
   # authorization:6060 together with --profile authorization answers permission questions in a service of its own.
   ORKA_AUTHORIZATION_MANAGER: ${ORKA_COMPOSE_AUTHORIZATION_MANAGER:-}
