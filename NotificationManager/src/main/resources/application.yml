@@ -1,4 +1,5 @@
 server:
+  address: ${ORKA_BIND:127.0.0.1} # only this computer; the web app passes requests on
   port: 4646
 
 spring:

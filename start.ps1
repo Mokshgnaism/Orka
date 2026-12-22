@@ -83,7 +83,7 @@ try {
     }
     if (-not (Test-Port 9092)) {
         Write-Host 'Starting Kafka...'
-        Start-Container orka-kafka @('-p', '9092:9092', '-e', 'KAFKA_NODE_ID=1', '-e', 'KAFKA_PROCESS_ROLES=broker,controller',
+        Start-Container orka-kafka @('-p', '127.0.0.1:9092:9092', '-e', 'KAFKA_NODE_ID=1', '-e', 'KAFKA_PROCESS_ROLES=broker,controller',
             '-e', 'KAFKA_CONTROLLER_QUORUM_VOTERS=1@localhost:9093', '-e', 'KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093',
             '-e', 'KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://localhost:9092', '-e', 'KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER',
             '-e', 'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT', '-e', 'KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1',

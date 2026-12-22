@@ -1,4 +1,6 @@
 server:
+  address: ${ORKA_BIND:127.0.0.1} # only this computer; the web app passes requests on
+  forward-headers-strategy: native # the address of the browser, from the web server in front
   port: 4536
 
 spring:
