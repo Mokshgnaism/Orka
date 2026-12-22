@@ -54,7 +54,7 @@ spring:
 
 notification:
   websocket:
-    allowed-origin-patterns: ${NOTIFICATION_ALLOWED_ORIGINS:http://localhost:8080,http://localhost:4536,http://localhost:4646}
+    allowed-origin-patterns: ${NOTIFICATION_ALLOWED_ORIGINS:${ORKA_URL:http://localhost:8080},http://localhost:8080,http://localhost:4536,http://localhost:4646}
   mail:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:no-reply@orka.local}

@@ -3,6 +3,7 @@ package com.Orka.config;
 import com.Orka.Filter.JwtAuthenticationFilter;
 import com.Orka.signin.ApiTokens;
 import com.Orka.util.JwtUtil;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
@@ -25,8 +26,11 @@ import java.util.List;
 public class SecurityConfig {
     private final JwtUtil jwtUtil;
     private final ApiTokens apiTokens;
+    /** The only web address whose pages may call Orka. */
+    private final String orkaUrl;
 
-    public SecurityConfig(JwtUtil jwtUtil, ApiTokens apiTokens) {
+    public SecurityConfig(JwtUtil jwtUtil, ApiTokens apiTokens, @Value("${orka.url}") String orkaUrl) {
+        this.orkaUrl = orkaUrl;
         this.apiTokens = apiTokens;
         this.jwtUtil = jwtUtil;
     }
@@ -58,7 +62,7 @@ public class SecurityConfig {
     CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
 
-        config.setAllowedOrigins(List.of("http://localhost:8080"));
+        config.setAllowedOrigins(List.of(orkaUrl));
         config.setAllowedMethods(List.of("*"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);

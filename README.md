@@ -515,7 +515,7 @@ Service configuration is stored in each module's `src/main/resources/application
 | `DM_ADDRESS` | `static://localhost:9090` | RestService and workers where configured | DefinitionManager gRPC channel |
 | `RM_ADDRESS` | `static://localhost:7070` | RestService and workers where configured | RunManager gRPC channel |
 | `ORKA_JWT_SECRET` | a public development key | RestService, NotificationManager | Signs the sign-in cookies. Always set it outside development. `start.cmd` creates one |
-| `ORKA_URL` | `http://localhost:8080` | NotificationManager | Address of the web application, for the links in emails |
+| `ORKA_URL` | `http://localhost:8080` | RestService, NotificationManager | Where people open Orka, without a slash at the end. For links in emails, and the only address whose pages may call Orka. When it begins with `https:`, the sign-in cookie is only sent over HTTPS |
 | `MAIL_ENABLED` | `false` | NotificationManager | Sends emails about tasks and runs. `start.cmd` and Compose turn it on |
 | `MAIL_HOST` | `localhost` | RestService, NotificationManager | SMTP host |
 | `MAIL_PORT` | `1025` | RestService, NotificationManager | SMTP port |
@@ -555,7 +555,7 @@ The current repository contains development credentials directly in YAML and Com
 
 ### CORS and cookies
 
-RestService currently allows the origin `http://localhost:8080`, all methods and headers, and credentials. The cookie is named `JWT_COOKIE`, is HTTP-only, uses `SameSite=Lax`, applies to `/`, and lasts 7 days.
+RestService allows the origin in `ORKA_URL` (`http://localhost:8080` by default), all methods and headers, and credentials. The cookie is named `JWT_COOKIE`, is HTTP-only, uses `SameSite=Lax`, applies to `/`, and lasts 7 days.
 
 NotificationManager allows websocket origins configured by `NOTIFICATION_ALLOWED_ORIGINS`. Its websocket handshake accepts the existing JWT from a bearer header, `JWT_COOKIE`, `JWT`, or a `token` query parameter.
 
@@ -718,7 +718,7 @@ The following behavior is visible in the current source and should be treated as
 - All JPA services update the same schema concurrently.
 - Compose uses the floating tags `apache/kafka:latest` and `axllent/mailpit:latest`.
 - Kafka is a single-node plaintext development broker with replication factor `1`(will be scaled up soon -> number only for local develpement).
-- There is no HTTPS. Put a web server with a certificate in front before anyone uses Orka over a network.
+- Orka does not do HTTPS itself. Before anyone uses it over a network, put a web server with a certificate in front of port 8080 and set `ORKA_URL` to its address.
 - Anyone with an email address can create an account, unless `ORKA_SIGN_UP_DOMAINS` is set.
 - There is no complete API specification.
 

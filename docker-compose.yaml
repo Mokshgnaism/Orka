@@ -10,6 +10,7 @@ x-environment: &environment
   KAFKA_ADDRESS: kafka:9092
   ORKA_BIND: 0.0.0.0
   # Encrypts people's secrets for scripts; without it none can be stored.
+  ORKA_URL: ${ORKA_URL:-http://localhost:${ORKA_PORT:-8080}}
   ORKA_SECRET_KEY: ${ORKA_SECRET_KEY:-}
   JAVA_TOOL_OPTIONS: -Xmx384m
   # authorization:6060 together with --profile authorization answers permission questions in a service of its own.
@@ -104,6 +105,7 @@ services:
       DM_ADDRESS: static://dm:9090
       RM_ADDRESS: static://rm:7070
       ORKA_SIGN_UP_DOMAINS: ${ORKA_SIGN_UP_DOMAINS:-}
+      ORKA_CODES_PER_HOUR: ${ORKA_CODES_PER_HOUR:-60}
 
   automata:
     <<: *service

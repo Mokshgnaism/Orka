@@ -50,6 +50,7 @@ spring:
     password: ${PG_PASSWORD:Mokshgna@123}
     driver-class-name: org.postgresql.Driver
 orka:
+  url: ${ORKA_URL:http://localhost:8080} # where people open Orka; no slash at the end
   sign-up-domains: ${ORKA_SIGN_UP_DOMAINS:} # for example example.com,example.org; empty lets anyone create an account
   codes-per-hour-and-address: ${ORKA_CODES_PER_HOUR:60} # sign-in codes for all people behind one network address
   mail-from: ${MAIL_FROM:no-reply@orka.local}

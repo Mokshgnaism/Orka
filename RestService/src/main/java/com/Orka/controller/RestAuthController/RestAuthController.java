@@ -5,6 +5,7 @@ import com.Orka.signin.SignInService;
 import com.Orka.user.User;
 import com.Orka.util.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
@@ -25,8 +26,11 @@ import static com.Orka.constant.Constant.JWT_COOKIE;
 public class RestAuthController {
     private final SignInService signIn;
     private final JwtUtil jwtUtil;
+    /** With HTTPS the cookie must never travel without it. */
+    private final boolean secure;
 
-    public RestAuthController(SignInService signIn, JwtUtil jwtUtil) {
+    public RestAuthController(SignInService signIn, JwtUtil jwtUtil, @Value("${orka.url}") String orkaUrl) {
+        this.secure = orkaUrl.startsWith("https:");
         this.signIn = signIn;
         this.jwtUtil = jwtUtil;
     }
@@ -74,7 +78,7 @@ public class RestAuthController {
                 .body(Map.of("username", user.getUsername(), "email", user.getEmail()));
     }
 
-    private static String cookie(String value, Duration age) {
-        return ResponseCookie.from(JWT_COOKIE, value).httpOnly(true).sameSite("Lax").path("/").maxAge(age).build().toString();
+    private String cookie(String value, Duration age) {
+        return ResponseCookie.from(JWT_COOKIE, value).httpOnly(true).secure(secure).sameSite("Lax").path("/").maxAge(age).build().toString();
     }
 }
