@@ -214,4 +214,20 @@ class WorkflowRunServiceTest {
         assertThat(service.startWorkflowRun(request.toBuilder().putVariables("limit", text).build()).getHttpResponse().getStatusCode()).isEqualTo(400);
         assertThat(service.startWorkflowRun(request.toBuilder().putVariables("nope", ten).build()).getError()).contains("nope");
     }
+
+    @Test
+    void aProgramCanAskForTheNewestVersionWithTheIdOfAnOldOne() {
+        WorkflowDefinition newer = new WorkflowDefinition();
+        newer.setId(UUID.randomUUID());
+        newer.setName(definition.getName());
+        newer.setTasks(new ArrayList<>());
+        newer.setVariableDefinitions(new ArrayList<>());
+        when(definitions.findById(newer.getId())).thenReturn(Optional.of(newer));
+        when(definitions.findVersions(any(), any())).thenReturn(List.of(newer, definition));
+
+        service.startWorkflowRun(start(definition.getId().toString(), null).toBuilder().setNewest(true).build());
+
+        verify(authorization).require(any(), eq(Action.START_RUN), eq(ResourceRef.workflowDefinition(newer.getId())));
+        verify(runs).save(argThat(run -> run.getWorkflowDefinition() == newer));
+    }
 }

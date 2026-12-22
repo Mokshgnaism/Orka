@@ -306,8 +306,10 @@ Create a token under Settings and send it along. It acts as whoever made it, for
 ```bash
 curl -X POST http://localhost:8080/api/run/startWorkflow \
   -H "Authorization: Bearer $ORKA_TOKEN" -H "Content-Type: application/json" \
-  -d '{"id": "<workflow definition id>", "variables": {"LIMIT": 5}}'
+  -d '{"id": "<workflow definition id>", "newest": true, "variables": {"LIMIT": 5}}'
 ```
+
+The id is in the address of the workflow's page and belongs to one version. With `"newest": true` the newest version is started, so the program need not change when you publish again.
 
 #### List workflow definitions
 

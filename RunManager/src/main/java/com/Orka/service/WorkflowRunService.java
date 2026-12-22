@@ -68,6 +68,13 @@ public class  WorkflowRunService {
         if(workflowDefinition == null){
             return startResponse(404, "workflow definition not found", null);
         }
+        if(request.getNewest()){
+            WorkflowDefinition newest = workflowDefinitionRepository.findVersions(workflowDefinition.getCreatorName(), workflowDefinition.getName()).getFirst();
+            if(!newest.getId().equals(workflowDefinitionId)){
+                // Asked again from the start: who may start it is said by each version.
+                return startWorkflowRun(request.toBuilder().setId(newest.getId().toString()).setNewest(false).build(), scheduled);
+            }
+        }
         if(settings.findByCreatorNameAndName(workflowDefinition.getCreatorName(), workflowDefinition.getName()).filter(WorkflowSettings::isPaused).isPresent()){
             return startResponse(409, "this workflow is paused", null);
         }

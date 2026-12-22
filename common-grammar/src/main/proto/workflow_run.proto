@@ -30,6 +30,8 @@ message StartWorkflowRunRequest{
   string username=4;
   // values for variables of the workflow; the others keep their defaults
   map<string, google.protobuf.Value> variables=5;
+  // start the newest version of the workflow that the id belongs to, whichever version that id is
+  bool newest=6;
 }
 message StartWorkflowRunResponse{
   string id=1;
