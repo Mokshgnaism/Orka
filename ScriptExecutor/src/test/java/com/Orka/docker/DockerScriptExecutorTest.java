@@ -68,4 +68,22 @@ class DockerScriptExecutorTest {
         assertThat(DockerScriptExecutor.outcome(new ProcessRunner.Result(false, 137, "", ""), none, Duration.ofSeconds(5)).error()).contains("memory");
         assertThat(DockerScriptExecutor.outcome(new ProcessRunner.Result(false, 127, "", ""), none, Duration.ofSeconds(5)).error()).contains("not found");
     }
+
+    /** An executor that was killed leaves them behind, with the script's secrets in them. */
+    @Test
+    void foldersWithoutAContainerTwiceInARowAreDeleted() throws Exception {
+        UUID over = UUID.randomUUID(), running = UUID.randomUUID(), starting = UUID.randomUUID();
+        for (String name : java.util.List.of("orka-" + over + "123", "orka-" + running + "123", "orka-" + starting + "123", "orka-notes", "other")) {
+            Files.writeString(Files.createDirectory(directory.resolve(name)).resolve("command.sh"), "export KEY='secret'");
+        }
+
+        var suspects = DockerScriptExecutor.deleteLeftovers(directory, java.util.Set.of("orka-" + running), java.util.Set.of());
+        assertThat(directory.resolve("orka-" + over + "123")).exists();
+
+        DockerScriptExecutor.deleteLeftovers(directory, java.util.Set.of("orka-" + running, "orka-" + starting), suspects);
+        try (var left = Files.list(directory)) {
+            assertThat(left.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("orka-" + running + "123", "orka-" + starting + "123", "orka-notes", "other");
+        }
+    }
 }

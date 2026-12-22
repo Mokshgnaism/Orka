@@ -6,18 +6,25 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /** Runs a script in a container. Always returns an outcome; a failure is described in {@link ScriptOutcome#error()}. */
 @Service
@@ -27,10 +34,12 @@ public class DockerScriptExecutor {
     private static final Pattern ENVIRONMENT_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
+    private static final Pattern WORKSPACE = Pattern.compile("(orka-\\p{XDigit}{8}(?:-\\p{XDigit}{4}){3}-\\p{XDigit}{12})\\d*");
     private static final Duration DOWNLOAD = Duration.ofMinutes(15);
 
     private final ExecutorService executorService;
 
+    private Set<Path> withoutContainer = Set.of();
     private final String memory;
     private final String cpus;
 
@@ -170,6 +179,42 @@ public class DockerScriptExecutor {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /**
+     * An executor that was killed could not tidy up, and a script's folder has its secrets in it. A folder goes when it
+     * had no container twice in a row: once can also mean that it is about to start, or that its output is being read.
+     */
+    @Scheduled(fixedDelayString = "PT10M", initialDelayString = "PT1M")
+    public void deleteLeftovers() throws InterruptedException {
+        try {
+            ProcessRunner.Result all = ProcessRunner.run(List.of("docker", "ps", "--all", "--filter", "name=orka-", "--format", "{{.Names}}"), Duration.ofSeconds(30), () -> { }, executorService);
+            if (all.exitCode() == 0 && !all.timedOut()) {
+                withoutContainer = deleteLeftovers(Path.of(System.getProperty("java.io.tmpdir")), all.stdout().lines().map(String::strip).collect(Collectors.toSet()), withoutContainer);
+            }
+        } catch (IOException e) {
+            log.warn("Could not look for leftover script workspaces", e);
+        }
+    }
+
+    /** @return the folders to delete next time, unless they have a container by then */
+    static Set<Path> deleteLeftovers(Path temp, Set<String> containers, Set<Path> suspects) throws IOException {
+        Set<Path> found = new HashSet<>();
+        try (DirectoryStream<Path> folders = Files.newDirectoryStream(temp, "orka-*")) {
+            for (Path folder : folders) {
+                Matcher name = WORKSPACE.matcher(folder.getFileName().toString());
+                if (!name.matches() || containers.contains(name.group(1)) || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                if (suspects.contains(folder)) {
+                    log.info("Deleting {}, left behind by an attempt that is over", folder);
+                    deleteQuietly(folder);
+                } else {
+                    found.add(folder);
+                }
+            }
+        }
+        return found;
     }
 
     private static void deleteQuietly(Path workspace) {
