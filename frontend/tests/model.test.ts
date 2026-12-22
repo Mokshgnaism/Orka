@@ -2,8 +2,8 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { atomKey, evaluate, parse, print, type Atom, type Expr, type Group } from '../src/model/condition';
 import { fromDefinition, toDefinition } from '../src/model/definition';
-import { SIZE, absolute, connect, connectProblem, incoming, middle, needsJoin, readCondition, remove, writeCondition } from '../src/model/graph';
-import { approvalExample, gatesExample } from '../src/examples';
+import { SIZE, absolute, connect, connectProblem, incoming, middle, needsJoin, readCondition, remove, taskSize, writeCondition } from '../src/model/graph';
+import { approvalExample, gatesExample, reviewExample } from '../src/examples';
 import { autoLayout } from '../src/model/layout';
 import { fromFields, toFields } from '../src/model/schema';
 import { COMPLETED, EMPTY_SCHEMA, emptyDoc, type Doc, type InternalState, type Json, type State } from '../src/model/types';
@@ -247,6 +247,17 @@ describe('a wire', () => {
     expect(at.y < b.y || at.y > b.y + SIZE.state.h).toBe(true);
     const direct = connect(d, 'A.a', 'B.b', isIn).doc;
     expect(middle(direct, direct.wires[0]).bent).toBe(false);
+  });
+
+  it('a wire that goes back runs below what it passes, inside its task', () => {
+    const doc = reviewExample();
+    const id = (name: string) => doc.states.find((s) => s.name === name)!.id;
+    const back = doc.wires.find((w) => w.from === id('Review') && w.to === id('Write'))!;
+    const at = middle(doc, back);
+    expect(at.back).toBe(true);
+    for (const s of doc.states.filter((x) => ['Write', 'Review'].includes(x.name))) expect(at.y).toBeGreaterThan(absolute(doc, s.id).y + SIZE.state.h);
+    expect(at.y + 14).toBeLessThan(doc.tasks[0].pos.y + taskSize(doc, doc.tasks[0]).h);
+    expect(doc.wires.filter((w) => middle(doc, w).back)).toEqual([back]);
   });
 });
 

@@ -242,3 +242,9 @@ test('news from Orka leaves the menu and the toolbox where they are', async ({ p
   await expect(menu(page, 'Workflow runs')).toBeFocused();
   expect(await step!.evaluate((e) => e.isConnected)).toBe(true);
 });
+
+test('a service that is down is named, with what does not work', async ({ page }) => {
+  await fakeOrka(page, { ...FULL, '/api/health': { services: [{ name: 'Automata', running: true, lastSeen: minutesAgo(0) }, { name: 'ScriptExecutor', running: false, lastSeen: minutesAgo(9) }] } });
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Services' }).getByRole('alert')).toHaveText('Not working now: running scripts.');
+});

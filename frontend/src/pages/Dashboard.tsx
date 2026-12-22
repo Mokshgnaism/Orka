@@ -1,4 +1,4 @@
-import { definitions, isOver, runs, tasks, type Run } from '../api';
+import { definitions, health, isOver, runs, tasks, type Run } from '../api';
 import { useLive } from '../live';
 import { groupVersions } from '../model/workflows';
 import { Link, useParam } from '../router';
@@ -39,6 +39,7 @@ export function Dashboard() {
             <Card to="/workflows?show=active" n={data.workflows.filter((w) => !w.latest.paused).length} word="active workflows" />
             <Card to="/workflows" n={scheduled} word="on a schedule" />
           </div>
+          <Health />
           <section aria-label="History" className="mt-8">
             <div className="mb-2 flex flex-wrap items-center gap-3"><h2 className="text-base font-semibold">History</h2><Choices label="Time" value={span} onChange={setSpan} options={[['', '24 hours'], ['week', '7 days'], ['month', '30 days'], ['all', 'All']]} /></div>
             <div className="grid gap-3 lg:grid-cols-2">
@@ -64,6 +65,22 @@ export function Dashboard() {
 const RunRow = ({ run: r }: { run: Run }) => (
   <li><Link to={`/runs/${r.id}`} className="list-row items-start!"><Square status={runStatus(r)} /><span className="min-w-0 flex-1"><span className="block font-semibold">{r.name}</span><span className="block text-muted">{r.reason || 'It reached the point where it counts as failed.'}</span></span><span className="text-muted"><Time at={r.completedAt || r.startedAt} /></span></Link></li>
 );
+
+const DOES: Record<string, string> = {
+  DefinitionManager: 'publishing workflows', RunManager: 'starting runs, answers and schedules', Automata: 'moving runs on', ScriptExecutor: 'running scripts', NotificationManager: 'alerts and emails',
+};
+/** Quiet while all is well; says what does not work when a service is down. */
+function Health() {
+  const services = useLive(health).data;
+  if (!services) return null;
+  const down = services.filter((s) => !s.running);
+  return (
+    <section aria-label="Services" className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
+      {services.map((s) => <span key={s.name} className="flex items-center gap-1.5" title={s.lastSeen ? `Last heard of ${new Date(s.lastSeen).toLocaleString()}` : 'Never heard of'}><span className="size-2 rounded-full" style={{ background: s.running ? 'var(--completed)' : 'var(--failed)' }} /><span className={s.running ? 'text-muted' : 'font-semibold'}>{s.name}{s.running ? '' : ' is not running'}</span></span>)}
+      {down.length > 0 && <p role="alert" className="basis-full font-medium" style={{ color: 'var(--failed)' }}>Not working now: {down.map((s) => DOES[s.name] ?? s.name).join(', ')}.</p>}
+    </section>
+  );
+}
 
 /** One bar, divided by how things went. */
 function Shares({ title, all, keys }: { title: string; all: StatusKey[]; keys: StatusKey[] }) {

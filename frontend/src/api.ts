@@ -13,6 +13,8 @@ export const onSignedOut = (action: () => void) => { signedOut = action; };
 
 /** Lists that several parts of the page want at the same moment are asked for once. */
 const asked = new Map<string, Promise<any>>();
+/** For when there is news: a list from before it is of no use. */
+export const forgetLists = () => asked.clear();
 function shared(path: string, body?: unknown): Promise<any> {
   const known = asked.get(path);
   if (known) return known;
@@ -49,6 +51,10 @@ export const verifyCode = (email: string, code: string): Promise<{ username?: st
 export const createAccount = (ticket: string, username: string) => call('/api/auth/account', { ticket, username });
 export const signOut = () => call('/api/auth/sign-out', {});
 export const saveSettings = (settings: { taskEmails: boolean }): Promise<Session> => call('/api/me', settings, 'PUT');
+
+// ---- Orka itself ----
+export interface Service { name: string; running: boolean; lastSeen: string }
+export const health = async (): Promise<Service[]> => (await call('/api/health')).services ?? [];
 
 // ---- people ----
 export const findUsers = async (start: string): Promise<string[]> => (await call(`/api/users?q=${encodeURIComponent(start)}`)).usernames ?? [];

@@ -1,4 +1,6 @@
 spring:
+  application:
+    name: DefinitionManager
   sql:
     init:
       mode: always # runs schema.sql

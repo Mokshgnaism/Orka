@@ -1,4 +1,6 @@
 spring:
+  application:
+    name: RunManager
   grpc:
     server:
       # Nothing in here asks who is calling, so only this computer may call. Containers set 0.0.0.0 and are not published.

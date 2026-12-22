@@ -1,4 +1,6 @@
 spring:
+  application:
+    name: ScriptExecutor
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
     username: ${PG_USER:postgres}

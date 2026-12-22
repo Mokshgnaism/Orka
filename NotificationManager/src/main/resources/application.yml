@@ -3,6 +3,8 @@ server:
   port: 4646
 
 spring:
+  application:
+    name: NotificationManager
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
     username: ${PG_USER:postgres}

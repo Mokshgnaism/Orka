@@ -20,9 +20,11 @@ export function nodeType(doc: Doc, id: string): NodeType | null {
 
 export function taskSize(doc: Doc, task: Task): { w: number; h: number } {
   const inside = doc.states.filter((s) => s.task === task.id);
+  const ids = new Set(inside.map((s) => s.id));
+  const back = doc.wires.filter((w) => ids.has(w.from) && ids.has(w.to) && isBack(doc, w)).length;
   return {
     w: Math.max(SIZE.minTask.w, ...inside.map((s) => s.pos.x + SIZE.state.w + SIZE.pad)),
-    h: Math.max(SIZE.minTask.h, ...inside.map((s) => s.pos.y + SIZE.state.h + SIZE.pad)),
+    h: Math.max(SIZE.minTask.h, ...inside.map((s) => s.pos.y + SIZE.state.h + SIZE.pad + (back && 12 + back * LANE))),
   };
 }
 
@@ -45,11 +47,27 @@ export function sizeOf(doc: Doc, id: string): { w: number; h: number } {
   return type === null || type === 'task' ? { w: 0, h: 0 } : SIZE[type];
 }
 
+const LANE = 27;
+/** A wire to something further left, as in a loop. It runs below everything it passes, or it would be hidden behind it. */
+function isBack(doc: Doc, wire: Wire): boolean {
+  return absolute(doc, wire.to).x < absolute(doc, wire.from).x + sizeOf(doc, wire.from).w - 20;
+}
+function lane(doc: Doc, wire: Wire): number {
+  const span = (w: Wire) => ({ left: absolute(doc, w.to).x - 20, right: absolute(doc, w.from).x + sizeOf(doc, w.from).w + 20 });
+  const { left, right } = span(wire);
+  const passed = [...doc.states, ...doc.gates].map((n) => ({ ...absolute(doc, n.id), ...sizeOf(doc, n.id) })).filter((n) => n.x < right && n.x + n.w > left);
+  const ends = [absolute(doc, wire.from).y + sizeOf(doc, wire.from).h, absolute(doc, wire.to).y + sizeOf(doc, wire.to).h];
+  // Several of them run side by side.
+  const before = doc.wires.slice(0, doc.wires.indexOf(wire)).filter((w) => isBack(doc, w) && span(w).left < right && span(w).right > left).length;
+  return Math.max(...ends, ...passed.map((n) => n.y + n.h)) + 22 + before * LANE;
+}
+
 /** The middle of a wire, where its label goes. It moves up or down when a state or gate would hide it. */
-export function middle(doc: Doc, wire: Wire): Point & { bent: boolean } {
+export function middle(doc: Doc, wire: Wire): Point & { bent: boolean; back?: boolean } {
   const from = absolute(doc, wire.from), to = absolute(doc, wire.to);
   const a = sizeOf(doc, wire.from), b = sizeOf(doc, wire.to);
   const x = (from.x + a.w + to.x) / 2;
+  if (isBack(doc, wire)) return { x, y: lane(doc, wire), bent: true, back: true };
   const straight = (from.y + a.h / 2 + to.y + b.h / 2) / 2;
   const label = { w: 50, h: 14 };
   const boxes = [...doc.states, ...doc.gates].filter((n) => n.id !== wire.from && n.id !== wire.to).map((n) => ({ ...absolute(doc, n.id), ...sizeOf(doc, n.id) }));

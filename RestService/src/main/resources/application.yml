@@ -4,6 +4,8 @@ server:
   port: 4536
 
 spring:
+  application:
+    name: RestService
   devtools:
     restart:
       enabled: false

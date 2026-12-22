@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { forgetLists } from './api';
 
 const listeners = new Set<() => void>();
+// Comes before the same event of those who then ask again.
+document.addEventListener('visibilitychange', forgetLists);
 let soon: ReturnType<typeof setTimeout> | undefined;
 /** One event in a workflow sends several messages; look once for all of them. */
-const tell = () => { clearTimeout(soon); soon = setTimeout(() => listeners.forEach((l) => l()), 250); };
+const tell = () => { clearTimeout(soon); soon = setTimeout(() => { forgetLists(); listeners.forEach((l) => l()); }, 250); };
 
 /** Keeps a connection open on which Orka says that something changed. Returns how to close it. */
 export function listen(): () => void {

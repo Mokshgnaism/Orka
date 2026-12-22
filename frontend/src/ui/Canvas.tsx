@@ -75,9 +75,11 @@ function EndView({ data }: NodeProps<EndNode>) {
 }
 
 function WireView({ id, data, selected, markerEnd, ...at }: EdgeProps<WireEdge>) {
-  const { x, y, bent } = data!.at;
+  const { x, y, bent, back } = data!.at;
   const quarter = Math.max(40, Math.abs(at.targetX - at.sourceX) / 4);
-  const path = bent
+  const path = back
+    ? `M${at.sourceX},${at.sourceY} C${at.sourceX + 54},${at.sourceY} ${at.sourceX + 54},${y} ${at.sourceX},${y} L${at.targetX},${y} C${at.targetX - 60},${y} ${at.targetX - 60},${at.targetY} ${at.targetX},${at.targetY}`
+    : bent
     ? `M${at.sourceX},${at.sourceY} C${at.sourceX + quarter},${at.sourceY} ${x - quarter},${y} ${x},${y} S${at.targetX - quarter},${at.targetY} ${at.targetX},${at.targetY}`
     : getBezierPath(at)[0];
   const wire = data!.wire;
