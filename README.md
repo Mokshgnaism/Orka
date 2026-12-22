@@ -1,12 +1,20 @@
 # Orka
 
-Orka is a modular workflow orchestration backend. A workflow definition describes tasks, states, variables, conditions, input/output bindings, and optional containerized scripts. A workflow run is created from a definition and is advanced asynchronously through Kafka events.
+Orka runs workflows in which people and scripts take turns. You draw a workflow in the browser: who is asked what, which scripts run, and what leads to what. Orka then moves every run along, asks people by email when it is their turn, runs the scripts in containers, and shows how each run went.
 
-The repository is a Maven multi-module project built with Java 24, Spring Boot 4.1.0, Spring gRPC, Apache Kafka, PostgreSQL, JPA/Hibernate, Protobuf, and Docker.
+![A workflow with all its runs](docs/images/workflow.png)
+
+To try it, start PostgreSQL and Docker Desktop, run `.\start.cmd` and open http://localhost:8080.
+
+| | |
+| --- | --- |
+| ![The builder](docs/images/builder.png) | ![A run on its drawing](docs/images/run.png) |
+
+The backend is a Maven multi-module project with Java 24, Spring Boot 4.1, gRPC, Kafka, PostgreSQL and Protobuf. The web application in `frontend/` uses React and TypeScript.
 
 ## Current status
 
-This repository contains a working development-oriented service layout, but it is not yet production-ready. The REST facade, DefinitionManager, RunManager, Automata, ScriptExecutor, and NotificationManager are present. AuthorizationManager is incomplete and is not currently a runnable Spring Boot service. See [Known limitations](#known-limitations) before deploying or relying on authorization and script execution behavior.
+Orka works end to end on one computer or one Docker host. AuthorizationManager is incomplete and not needed to run it. Read [Known limitations](#known-limitations) before putting it on a server.
 
 ## Contents
 
@@ -56,10 +64,10 @@ flowchart LR
 | --- | --- | --- | --- |
 | `common-grammar` | Shared JPA entities, repositories, utilities, Protobuf sources, and generated Java contracts | Library dependency | Not a service |
 | `DefinitionManager` | Persists workflow definitions and serves DefinitionManager gRPC operations | Spring Boot and gRPC | `localhost:9090` |
-| `RunManager` | Creates and queries workflow/task runs and serves RunManager gRPC operations | Spring Boot and gRPC | `localhost:7070` |
+| `RunManager` | Starts, cancels, retries and lists runs, and starts scheduled ones | Spring Boot and gRPC | `localhost:7070` |
 | `RestService` | Authenticated HTTP facade; calls DefinitionManager and RunManager | Spring Boot HTTP | `http://localhost:4536` |
-| `Automata` | Consumes workflow events and advances the workflow state machine | Kafka consumer/producer | No HTTP port configured |
-| `ScriptExecutor` | Consumes activated-state events and runs configured scripts in Docker containers | Kafka consumer/producer | No HTTP port is intended |
+| `Automata` | Advances the workflow state machine, ends runs that cannot go on, and catches up with lost messages | Kafka consumer/producer | No HTTP port configured |
+| `ScriptExecutor` | Runs scripts in Docker containers, stores what they print while they run, and picks up scripts that were interrupted | Kafka consumer/producer | No HTTP port is intended |
 | `NotificationManager` | Consumes workflow events, resolves authorized recipients, broadcasts websocket notifications, keeps each person's notifications, and emails people about their tasks | Spring Boot HTTP/WebSocket and Kafka consumer | `http://localhost:4646` |
 | `AuthorizationManager` | Intended authorization event consumer and authorization service | Incomplete; not currently runnable | None |
 
@@ -79,7 +87,7 @@ The root project is an aggregator with `pom` packaging. The root `src` directory
 ├── ScriptExecutor/            Docker script-execution worker
 ├── NotificationManager/       WebSocket notifications, stored notifications and task emails
 ├── AuthorizationManager/      Incomplete authorization worker
-├── frontend/                  Workflow builder (React), runs in the browser
+├── frontend/                  Web application (React)
 └── src/                       Root Spring starter skeleton, not a reactor module
 ```
 
@@ -90,8 +98,8 @@ Generated files under `target/` are build output. Edit Protobuf sources under `c
 Install the following before using the project:
 
 - JDK 24, with `java` and `javac` available on `PATH`.
-- Docker Desktop with the Docker Compose plugin for the full stack.
-- A Docker engine accessible to ScriptExecutor if containerized scripts are used.
+- Docker Desktop, for Kafka, the local mailbox and the scripts of workflows.
+- PostgreSQL 17 and Node.js 24, unless you run everything with Docker Compose.
 - No separate Maven installation is required when using `mvnw.cmd`.
 
 Verify the Java and Docker installations:
@@ -104,59 +112,24 @@ docker compose version
 
 ## Run with Docker Compose
 
-Docker Compose starts PostgreSQL, Kafka, DefinitionManager, RunManager, RestService, Automata, ScriptExecutor, and NotificationManager. Compose injects container-network addresses such as `postgres:5432`, `kafka:9092`, `dm:9090`, and `rm:7070`.
+Docker Compose runs a complete Orka, with its own database. Only the web application and the local mailbox can be reached from outside the containers, and only from this computer.
 
-### 1. Build the JARs first
-
-The service Dockerfiles copy module JARs from each module's `target` directory. Compose does not run Maven for those builds.
+`orka.env` holds the settings. `start.cmd` creates it on its first start; it must contain at least `ORKA_JWT_SECRET`, a random text of 32 characters or more.
 
 ```powershell
-.\mvnw.cmd clean package -DskipTests
+.\mvnw.cmd package -DskipTests
+docker compose --env-file orka.env up --build -d
 ```
 
-### 2. Start the stack
+Then open http://localhost:8080, and http://localhost:8025 for the mail.
 
 ```powershell
-docker compose up --build
+docker compose --env-file orka.env logs -f automata script-executor
+docker compose --env-file orka.env down      # stops it and keeps the data
+docker compose --env-file orka.env down -v   # also deletes all workflows, runs and accounts in it
 ```
 
-The public development endpoints are:
-
-- REST API: `http://localhost:4536`
-- NotificationManager HTTP/WebSocket: `http://localhost:4646`
-- DefinitionManager gRPC: `localhost:9090`
-- RunManager gRPC: `localhost:7070`
-- Local mailbox, which catches every email: `http://localhost:8025`
-- PostgreSQL: `localhost:5432`
-- Kafka: `localhost:9092`
-
-Run detached:
-
-```powershell
-docker compose up --build -d
-```
-
-View service logs:
-
-```powershell
-docker compose logs -f rest-service
-docker compose logs -f automata script-executor
-docker compose logs -f notification-manager
-```
-
-Stop the stack without deleting the database volume:
-
-```powershell
-docker compose down
-```
-
-Remove the persisted PostgreSQL data as well:
-
-```powershell
-docker compose down -v
-```
-
-The last command is destructive for local workflow definitions, runs, users, and related data.
+ScriptExecutor uses the Docker of the computer through its socket, which gives that container full control over Docker.
 
 ## Web application
 
@@ -172,37 +145,26 @@ To send real email, fill in the `MAIL_*` lines in `orka.env` and start again. `s
 
 | Page | What it is for |
 | --- | --- |
-| Dashboard | What is waiting for you, and which runs stopped or failed |
-| Tasks | Find a task and answer it |
-| Workflow runs | Every run, and for each one its drawing, where it is, and why it stopped |
-| Workflows | Start a published workflow and choose who does its tasks, or open it in the builder |
-| Task definitions | The tasks of all published workflows |
+| Home | What is waiting for you, how recent runs went, and whether all services are running |
+| Workflows | Every workflow with its schedule, last and next run and recent runs. Pause, start, schedule or edit it here |
+| A workflow | On the left all its runs in a grid (runs across, tasks down) or its graph; on the right the workflow, the run or the task that is picked |
+| A run | Its tasks, a timeline, every event, and its variables. Answer, cancel or retry here |
+| A task of a run | What went in and came out, and the log of its scripts, also while they run |
+| Runs, Tasks, Definitions | Lists over all workflows |
 | Builder | Draw a workflow |
-| Notifications, Settings | What happened, and whether Orka may email you about it |
+| Alerts, Settings | What happened, whether Orka may email you about it, and light or dark colours |
 
-Workflows published before Orka kept their drawing can be started, but not opened in the builder.
+Publishing a workflow again under the same name makes a new version of it. Pause and schedule belong to the workflow and stay.
 
 Ctrl+C stops everything it started. It builds the services when their code has changed, and writes their output to `logs/`.
 
-In the builder, drag tasks, states and AND/OR/NOT gates onto the canvas and draw wires between them. A task can be added empty and filled in later. The colour of a wire says what it checks. **Publish** saves the workflow in Orka. **Try it** publishes it and starts a run in which you can answer every task yourself. **JSON** shows the definition, and opens an existing one. The draft is kept in the browser. The builder warns about places where a run could get stuck.
+In the builder, drag tasks, states and AND/OR/NOT gates onto the canvas and draw wires between them. A task can be added empty and filled in later. The colour of a wire says what it checks. **Publish** saves the workflow in Orka. **Try it** publishes it and starts a run in which you can answer every task yourself. **JSON** shows the definition, and opens an existing one. The draft is kept in the browser. The builder warns about places where a run could get stuck. A question can have a time to answer, with a wire for when nobody does. Wires may lead back to an earlier state; **Open** has an example of that.
 
 To work on the web application alone, run `npm install` and `npm run dev` in `frontend/`.
 
 ## Run services locally
 
-Start PostgreSQL and Kafka separately, or start only the infrastructure services from Compose:
-
-```powershell
-docker compose up -d postgres kafka
-```
-
-Build all modules:
-
-```powershell
-.\mvnw.cmd clean install
-```
-
-Start each Spring Boot application from the repository root in separate terminals:
+`start.cmd` starts everything. To run a service from an editor instead, start PostgreSQL and Kafka, then DefinitionManager and RunManager, then the others:
 
 ```powershell
 .\mvnw.cmd -pl DefinitionManager spring-boot:run
@@ -212,8 +174,6 @@ Start each Spring Boot application from the repository root in separate terminal
 .\mvnw.cmd -pl ScriptExecutor spring-boot:run
 .\mvnw.cmd -pl NotificationManager spring-boot:run
 ```
-
-Start DefinitionManager and RunManager before RestService. Automata, ScriptExecutor, and NotificationManager require Kafka and PostgreSQL and should be started after the managers are available.
 
 For local execution, the default addresses in the service YAML files are:
 
@@ -225,9 +185,11 @@ RunManager gRPC:        static://localhost:7070
 NotificationManager HTTP/WebSocket: http://localhost:4646
 ```
 
+All services listen on this computer only. gRPC and Kafka do not ask who is calling, so never open their ports to a network. `ORKA_BIND` changes the address.
+
 ## REST API
 
-The REST facade is available at `http://localhost:4536`. `/api/auth/**` is public. Every other route requires authentication through the `JWT` HTTP-only cookie that is set by signing in, and returns `401` without it.
+The REST facade is available at `http://localhost:4536`. `/api/auth/**` is public. Every other route requires authentication through the `JWT_COOKIE` HTTP-only cookie that is set by signing in, and returns `401` without it.
 
 The API currently returns Protobuf-generated message types through Spring's JSON conversion. Use the field names shown in the request contracts and inspect the response body and status code rather than assuming every error uses the same envelope.
 
@@ -253,14 +215,14 @@ curl.exe -c cookies.txt -X POST http://localhost:4536/api/auth/verify -H "Conten
 
 ### Notifications
 
-NotificationManager is available at `http://localhost:4646`. These routes use the same `JWT` cookie:
+NotificationManager is available at `http://localhost:4646`. These routes use the same `JWT_COOKIE` cookie:
 
 | Method | Route | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/notifications` | The signed-in person's notifications and how many are unread |
 | `POST` | `/api/notifications/read` | Marks all as read, or one with `?id=` |
 
-It stores a notification when a task starts waiting for a person and when a run ends. It sends an email to the assignees and candidate assignees of a waiting task, and to the person who started a run that fails or is stopped. Emails are tried again when the mail server is unreachable, and are not sent for a task that was answered in the meantime.
+It stores a notification when a task starts waiting for a person and when a run ends, except when a scheduled run completes. It sends an email to the assignees and candidate assignees of a waiting task, and to the person who started a run that fails or is stopped. Someone who does not answer gets up to three reminders, one a day. Emails are tried again when the mail server is unreachable, and are not sent for a task that was answered in the meantime.
 
 Authenticated websocket clients connect to:
 
@@ -347,11 +309,23 @@ The authenticated username is used by the controller when forwarding the request
 
 `GET /api/definition/workflowdefinitions/{id}`
 
-Returns the definition as it was submitted, for those who may view it. It is empty for definitions created before Orka kept it.
+Returns the definition as JSON, for those who may view it.
+
+#### Pause and schedule
+
+`POST /api/definition/workflowdefinitions/{id}/settings`
+
+```json
+{ "paused": false, "cron": "30 9 * * 1-5", "zone": "Asia/Kolkata" }
+```
+
+For managers of the workflow. Fields that are left out stay as they are, and an empty `cron` removes the schedule. The five parts are minute, hour, day of month, month and day of week. Runs are started in the name of whoever set the schedule, with the newest version. Times missed while Orka was off are made up for by one run. At most 16 scheduled runs of a workflow are open at a time.
+
+A definition is refused with `400` when it could only fail later: names that refer to nothing, or conditions that cannot be evaluated.
 
 ### Workflow runs
 
-All run routes require the `JWT` cookie.
+All run routes require the `JWT_COOKIE` cookie.
 
 | Method | Route | Purpose |
 | --- | --- | --- |
@@ -360,7 +334,12 @@ All run routes require the `JWT` cookie.
 | `GET` | `/api/run/tasks` | List task runs visible to the authenticated user |
 | `GET` | `/api/run/workflows` | List workflow runs visible to the authenticated user |
 | `GET` | `/api/run/task/{id}` | Retrieve one task run |
-| `GET` | `/api/run/workflow/{id}` | Retrieve one workflow run |
+| `GET` | `/api/run/workflow/{id}` | Retrieve one workflow run with its tasks and its last 500 events |
+| `POST` | `/api/run/workflow/{id}/cancel` | End a run. For its managers, among them whoever started it |
+| `POST` | `/api/run/task/{id}/retry` | Do the state a task halted in again; a failed run goes on. For the managers of the run |
+| `GET` | `/api/run/task/{id}/logs` | Every try of the task's scripts with what it printed, also while it runs |
+| `GET` | `/api/users?q=` | Up to 8 usernames that begin with the text |
+| `GET` | `/api/health` | Which services were heard of in the last 35 seconds |
 
 Start a workflow run with the fields from `StartWorkflowRunRequest`:
 
@@ -368,10 +347,13 @@ Start a workflow run with the fields from `StartWorkflowRunRequest`:
 {
   "id": "workflow-definition-id",
   "username": "alice",
-  "taskRunAuthorization": [],
-  "workflowAuthorization": []
+  "taskRunAuthorization": [{ "name": "Approval", "taskRunAuthorizations": [{ "username": "bob", "authRole": "TASK_RUN_ASSIGNEE" }] }],
+  "workflowAuthorization": [],
+  "variables": { "limit": 5 }
 }
 ```
+
+Variables that are left out keep their defaults. A paused workflow answers `409`.
 
 Provide task input with the fields from `ProvideInputRequest`:
 
@@ -394,7 +376,7 @@ curl.exe -b cookies.txt -X POST http://localhost:4536/api/run/provideInput `
 
 To answer a form with several fields, send them together: `"path": "$"` with an object such as `{"approved": true, "score": 4}` as `inputVal`. The schema is checked against the whole input every time, so a form with two or more required fields can only be answered this way.
 
-`provideInput` returns `400` when the path is malformed or the input does not match the state's schema, `404` when the task run has no active state, and `409` when the state is not waiting for input or the run has ended.
+`provideInput` returns `400` when the path is malformed or the input does not match the state's schema, `404` when the task run has no active state, and `409` when the state is not waiting for input, someone else has answered, or the run has ended.
 
 A run that ended because of its own problem has a `statusReason`.
 
@@ -411,6 +393,7 @@ Defined in `definition_manager.proto`:
 - `CreateWorkflowDefinition(CreateWorkflowDefinitionRequest)`
 - `GetAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest)`
 - `GetWorkflowDefinition(GetWorkflowDefinitionRequest)`
+- `UpdateWorkflowSettings(UpdateWorkflowSettingsRequest)`
 
 ### RunManager service
 
@@ -422,6 +405,7 @@ Defined in `run_manager.proto`:
 - `getAllTaskRuns(GetAllTaskRunsRequest)`
 - `getTaskRunById(GetSingleTaskRunRequest)`
 - `getWorkflowRunById(GetSingleWorkflowRunRequest)`
+- `cancelWorkflowRun(RunActionRequest)`, `retryTaskRun(RunActionRequest)`, `getTaskRunLogs(RunActionRequest)`
 
 The Maven build generates Java Protobuf classes and gRPC stubs during the `common-grammar` build. Do not add generated output to source control.
 
@@ -477,6 +461,21 @@ The normal intended flow is:
 7. Automata consumes completion or input events and continues the run.
 8. NotificationManager consumes the same workflow events, resolves authorized recipients from PostgreSQL, and sends websocket notifications to connected clients.
 
+### How a task moves
+
+After every event Automata checks the conditions of all states. Among the states whose condition holds:
+
+- The highest priority wins.
+- Among equals the task goes to a state it has not been in yet, or back to one whose condition has just become true again. Otherwise it stays.
+- Entering a state again clears its last answer or output, so a person is asked anew and a script runs anew. The form starts with what was answered before.
+- A value filled into a form beforehand is not an answer.
+- When the `answerWithin` seconds of a state are over, it counts as failed, just as a script that failed, and a `stateFailed` condition can lead on.
+- A run in which a state was entered more than 1000 times is ended.
+
+### When something goes down
+
+Messages can get lost, so the database decides. Every minute Automata looks at all open runs again and carries on where a message is missing. ScriptExecutor starts scripts that were never started, and runs a script again when the program that ran it is gone. It gives up after three such losses, or when more than an hour has passed.
+
 ### Runs that cannot continue
 
 After every step Automata checks whether anything can still happen: a script that is running, or a person who has yet to answer. If not, the run ends:
@@ -484,7 +483,6 @@ After every step Automata checks whether anything can still happen: a script tha
 - It is `COMPLETED` when it has no completed condition and all its tasks are completed.
 - Otherwise it is `FAILED`, with a reason that names the task and state, for example `Task "Approval" stopped at "Ask manager": no condition leads on from there.` The person who started it is notified and emailed.
 
-The check runs when something happens in a run. Runs that were already stuck before this check existed stay `RUNNING`.
 
 Kafka is configured as a single plaintext broker with replication factor `1` in Compose. This is appropriate for local development only.
 
@@ -508,6 +506,12 @@ Service configuration is stored in each module's `src/main/resources/application
 | `MAIL_FROM` | `no-reply@orka.local` | RestService, NotificationManager | Sender address |
 | `MAIL_SMTP_AUTH` | `false` | RestService, NotificationManager | Enables SMTP authentication |
 | `MAIL_SMTP_STARTTLS` | `false` | RestService, NotificationManager | Enables SMTP STARTTLS |
+| `PG_USER`, `PG_PASSWORD` | the development account | All JPA services | Database account. Set your own outside development |
+| `ORKA_BIND` | `127.0.0.1` | All services with a port | Address to listen on |
+| `ORKA_REMIND_AFTER` | `24h` | NotificationManager | Time between reminders; `0` for none |
+| `ORKA_SCRIPTS_PARALLEL` | `4` | ScriptExecutor | Scripts that run at the same time; others wait |
+| `ORKA_SCRIPT_MEMORY`, `ORKA_SCRIPT_CPUS` | `1g`, `1` | ScriptExecutor | Limits of one script |
+| `ORKA_LOG`, `ORKA_SQL_LOG` | `INFO`, `WARN` | All services | Log levels. `DEBUG` shows more, or every SQL statement |
 | `NOTIFICATION_ALLOWED_ORIGINS` | `http://localhost:8080,http://localhost:4536,http://localhost:4646` | NotificationManager | Comma-separated websocket origin patterns |
 
 Configured service ports:
@@ -529,7 +533,7 @@ The current repository contains development credentials directly in YAML and Com
 
 ### CORS and cookies
 
-RestService currently allows the origin `http://localhost:8080`, all methods and headers, and credentials. The JWT cookie is named `JWT`, is HTTP-only, uses `SameSite=Lax`, applies to `/`, and lasts 7 days.
+RestService currently allows the origin `http://localhost:8080`, all methods and headers, and credentials. The cookie is named `JWT_COOKIE`, is HTTP-only, uses `SameSite=Lax`, applies to `/`, and lasts 7 days.
 
 NotificationManager allows websocket origins configured by `NOTIFICATION_ALLOWED_ORIGINS`. Its websocket handshake accepts the existing JWT from a bearer header, `JWT_COOKIE`, `JWT`, or a `token` query parameter.
 
@@ -539,7 +543,8 @@ NotificationManager allows websocket origins configured by `NOTIFICATION_ALLOWED
 
 - Users, hashed sign-in codes, and stored notifications.
 - Workflow definitions, task definitions, state definitions, scripts, variables, conditions, and data references.
-- Workflow runs, task runs, state runs, and script executions.
+- Workflow runs, task runs, state runs, script executions, and the history of every run.
+- Pause and schedule of workflows, and the heartbeats of the services.
 - Workflow-definition, task-definition, workflow-run, and task-run authorization records.
 
 Because the services share one database and Hibernate updates the schema at startup, run only compatible application versions against a database. For repeatable deployments, introduce versioned migrations before changing the schema in production.
@@ -574,7 +579,7 @@ Build and install all modules:
 .\mvnw.cmd clean install
 ```
 
-Every service module and common-grammar has JUnit unit tests. They do not start Kafka, PostgreSQL, or Docker, so changes to event flow or script execution should also be tried against running services. The executable examples under `common-grammar/src/main/java/com/Orka/apiTests` are not standard test-source classes and should not be treated as a reliable automated test suite.
+Every service module and common-grammar has JUnit unit tests. They do not start Kafka, PostgreSQL, or Docker, so changes to event flow or script execution should also be tried against running services. `ORKA_LIVE=1 npm run test:browser` in `frontend/` also runs tests against a running Orka. They create accounts and runs, so give it a throwaway database.
 
 Before a change is merged, run the narrowest relevant tests first, then the full reactor build when shared Protobuf, entity, or event contracts change.
 
@@ -667,7 +672,7 @@ How a script runs:
 Guidelines:
 
 - Treat image names, commands, environment variables, and output as untrusted input.
-- Apply resource limits, network restrictions, filesystem restrictions, non-root execution, and an explicit allow-list of images and commands before production use.
+- Scripts are limited in memory, CPU and number of processes. They can still use the network and any image, so only let people publish workflows whom you would let run programs on that computer.
 - Do not allow the worker to access a host Docker socket without understanding the resulting host-level security risk.
 - Persist and correlate exit code, stdout, stderr, timeout, state-run ID, and failure status.
 
@@ -685,49 +690,34 @@ The following behavior is visible in the current source and should be treated as
 - AuthorizationManager has an empty application main and no `@SpringBootApplication`. Its Kafka handler parses the workflow-definition event but does not currently invoke the authorization addition service.
 - Authorization is enforced by the in-process module in `common-grammar` (`com.Orka.authorization`), backed by the shared PostgreSQL grant tables. It has not yet been moved behind the AuthorizationManager service.
 - ScriptExecutor depends on Docker access and expects the executed container to write `/orka/output.json` (it is the contract). See [Scripts and containers](#scripts-and-containers).
-- If ScriptExecutor stops while a script is running, that execution stays marked as running and is not resumed.
-- PostgreSQL credentials are hard-coded in the current implementation. The JWT signing secret falls back to a public development key when `ORKA_JWT_SECRET` is not set.
+- PostgreSQL credentials are hard-coded in the current implementation. The JWT signing secret falls back to a public development key when `ORKA_JWT_SECRET` is not set. `start.cmd` and Compose always set it.
 - All JPA services update the same schema concurrently.
-- Dockerfiles expose `8080`(not a bug but a design smell -> will be patched in the next release), while configured service ports are `4536`, `9090`, and `7070`. Compose maps the configured ports, but the Dockerfile metadata should be aligned.
-- Compose uses floating image tags such as `postgres` and `apache/kafka:latest`; pin versions for reproducible builds.(had to add the latest flag because of the issue with kafka-raft)
+- Compose uses the floating tags `apache/kafka:latest` and `axllent/mailpit:latest`.
 - Kafka is a single-node plaintext development broker with replication factor `1`(will be scaled up soon -> number only for local develpement).
-- There is no complete API specification or production deployment profile checked in.
+- There is no HTTPS. Put a web server with a certificate in front before anyone uses Orka over a network.
+- Anyone with an email address can create an account.
+- There is no complete API specification.
 
 ## Troubleshooting
 
 ### Compose cannot build a service image
 
-Run the Maven package step first. The Dockerfiles copy prebuilt JARs from `target` and Compose does not compile the Java modules.
+Run `.\mvnw.cmd package -DskipTests` first. The Dockerfiles copy prebuilt JARs from `target`.
 
-```powershell
-.\mvnw.cmd clean package -DskipTests
-docker compose build --no-cache
-```
+### The home page says that a service is not running
 
-### RestService cannot connect to a manager
-
-- When running locally, use `static://localhost:9090` and `static://localhost:7070`.
-- When running in Compose, use `static://dm:9090` and `static://rm:7070`.
-- Check `docker compose logs dm rm rest-service`.
-- Confirm that DefinitionManager and RunManager have started successfully and can reach PostgreSQL.
-
-### Services cannot connect to PostgreSQL or Kafka
-
-- Local processes must use `localhost` addresses.
-- Containers must use service names such as `postgres` and `kafka`, not `localhost`.
-- Check health status with `docker compose ps`.
-- Inspect the effective `PG_ADDRESS` and `KAFKA_ADDRESS` environment variables.
+Look at the end of `logs/<service>.log`, or `docker compose --env-file orka.env logs <service>`. The services need PostgreSQL and Kafka; the scripts also need Docker.
 
 ### Authenticated requests return `401`
 
 - Sign in first with `/api/auth/code` and `/api/auth/verify`.
-- Preserve the `JWT` cookie with `curl.exe -c cookies.txt` and send it with `curl.exe -b cookies.txt`.
+- Preserve the `JWT_COOKIE` cookie with `curl.exe -c cookies.txt` and send it with `curl.exe -b cookies.txt`.
 - Confirm that the request is sent to RestService on port `4536`.
 - For username-checked requests, ensure the request username matches the authenticated user.
 
 ### A workflow does not progress
 
-Inspect the logs for RunManager, Automata, ScriptExecutor, and NotificationManager together. Confirm that Kafka topics exist, that producer and consumer payload types match, that the workers can access PostgreSQL, and that a script writes `/orka/output.json` when output is required.
+Open the run: the graph shows where it is, **Events** what happened, and **Logs** of a task what its script printed. Then check on the home page that all services are running.
 
 ## License and contribution information
 
