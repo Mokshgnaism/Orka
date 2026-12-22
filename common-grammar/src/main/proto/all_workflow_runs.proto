@@ -9,6 +9,8 @@ import "all_task_runs.proto";
 import "condition.proto";
 import "httpResponse.proto";
 import "common.proto";
+import "run_control.proto";
+import "google/protobuf/struct.proto";
 message WorkflowRunDTO {
   string id = 1;
   string workflow_definition_id = 2;
@@ -20,6 +22,14 @@ message WorkflowRunDTO {
   string completed_at = 7;
   int32 number_of_tasks = 8;
   repeated WorkflowRunAuthorization authorizations = 9;
+  // why the run ended, when it was stopped
+  string status_reason = 11;
+  // started by its schedule
+  bool scheduled = 12;
+  // the asking user may cancel it and retry its tasks
+  bool controllable = 13;
+  // only when a single run is asked for
+  map<string, google.protobuf.Value> variables = 14;
 }
 
 message GetAllWorkflowRunsResponse {
@@ -28,6 +38,8 @@ message GetAllWorkflowRunsResponse {
 
 message GetAllWorkflowRunsRequest {
   string username = 1;
+  // only runs of this workflow, whichever version; empty for all workflows
+  string workflow_definition_id = 2;
 }
 
 message GetSingleWorkflowRunRequest{
@@ -40,6 +52,8 @@ message GetSingleWorkflowRunResponse{
   repeated GetSingleTaskRunResponse taskRuns=2;
   WorkflowRunGraph  workflowRunGraph=3;
   ProtoHttpResponse httpResponse=4;
+  // newest first
+  repeated RunEventDTO events=5;
 }
 
 message WorkflowRunGraph{
@@ -73,6 +87,7 @@ message Edge{
     StateOutputCondition state_output=5;
     WorkflowVariableCondition workflow_var=6;
     PlaceHolderCondition placeHolder=7;
+    StateFailedCondition state_failed=9;
   }
 }
 message Node{

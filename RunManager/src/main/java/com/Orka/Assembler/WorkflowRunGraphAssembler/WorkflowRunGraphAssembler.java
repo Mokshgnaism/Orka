@@ -3,6 +3,7 @@ package com.Orka.Assembler.WorkflowRunGraphAssembler;
 import com.Orka.apiContract.generated.*;
 import com.Orka.entities.condition.AtomicCondition;
 import com.Orka.entities.condition.Condition;
+import com.Orka.entities.condition.atomic.StateFailedCondition;
 import com.Orka.entities.condition.atomic.StateInCondition;
 import com.Orka.entities.condition.atomic.StateInputCondition;
 import com.Orka.entities.condition.atomic.StateOutputCondition;
@@ -27,7 +28,7 @@ public class WorkflowRunGraphAssembler {
                 StateNode stateNode = toStateNode(stateRun);
                 Node node = Node.newBuilder().setStateNode(stateNode).build();
                 nodes.add(node);
-                stateNameToId.put(stateNode.getStateName(), stateRun.getId().toString());
+                stateNameToId.put(key(stateNode.getTaskName(), stateNode.getStateName()), stateRun.getId().toString());
             }
         }
 //        now add conditional edges 
@@ -38,9 +39,13 @@ public class WorkflowRunGraphAssembler {
 
 
                 Condition condition = stateRun.getStateDefinition().getConditionToBecomeActive();
+                if (condition == null) {
+                    continue;
+                }
                 String expression = condition.getExpression();
 
-                List<Edge> tempEdges = condition.getAtomicConditions().stream().map(atomicCondition -> BuildEdgeBetweenNodeToJoinNode(joinNodeId,atomicCondition,stateNameToId)).toList();
+                List<Edge> tempEdges = condition.getAtomicConditions().stream().map(atomicCondition -> BuildEdgeBetweenNodeToJoinNode(joinNodeId,atomicCondition,stateNameToId))
+                        .filter(java.util.Objects::nonNull).toList(); // workflow variables have no source state
                 if(tempEdges.isEmpty()){
                     continue;
 //                   // no need to join the merge node to current state node.
@@ -72,8 +77,17 @@ public class WorkflowRunGraphAssembler {
             com.Orka.apiContract.generated.StateInCondition condition = com.Orka.apiContract.generated.StateInCondition.newBuilder().
                     setDestinationTaskDefinitionName(((StateInCondition) atomicCondition).getTaskDefinitionName())
                     .setRequiredStateDefinitionName(((StateInCondition) atomicCondition).getStateDefinitionName()).build();
-            String fromStateId = stateNameToId.get(((StateInCondition) atomicCondition).getStateDefinitionName());
-            return Edge.newBuilder().setFrom(fromStateId).setTo(toId).setStateIn(condition).build();
+            String fromStateId = stateNameToId.get(key(((StateInCondition) atomicCondition).getTaskDefinitionName(), ((StateInCondition) atomicCondition).getStateDefinitionName()));
+            return edgeFrom(fromStateId).setTo(toId).setStateIn(condition).build();
+        }
+        if(atomicCondition instanceof StateFailedCondition failed){
+            return edgeFrom(stateNameToId.get(key(failed.getTaskDefinitionName(), failed.getStateDefinitionName())))
+                    .setTo(toId)
+                    .setName(failed.getName())
+                    .setStateFailed(com.Orka.apiContract.generated.StateFailedCondition.newBuilder()
+                            .setDestinationTaskDefinitionName(failed.getTaskDefinitionName())
+                            .setRequiredStateDefinitionName(failed.getStateDefinitionName()))
+                    .build();
         }
         if(atomicCondition instanceof StateInputCondition){
 
@@ -90,8 +104,8 @@ public class WorkflowRunGraphAssembler {
                                                     .setJsonPath(((StateInputCondition) atomicCondition).getReference().getJsonPath())
                                     )
                     ).build();
-            String fromStateId = stateNameToId.get(((StateInputCondition) atomicCondition).getReference().getStateDefinitionName());
-            return Edge.newBuilder().setFrom(fromStateId).setStateInput(condition).setTo(toId).setName(atomicCondition.getName()).build();
+            String fromStateId = stateNameToId.get(key(((StateInputCondition) atomicCondition).getReference().getTaskDefinitionName(), ((StateInputCondition) atomicCondition).getReference().getStateDefinitionName()));
+            return edgeFrom(fromStateId).setStateInput(condition).setTo(toId).setName(atomicCondition.getName()).build();
         }
         if (atomicCondition instanceof StateOutputCondition) {
 
@@ -121,19 +135,24 @@ public class WorkflowRunGraphAssembler {
                             .build();
 
             String fromStateId =
-                    stateNameToId.get(
-                            ((StateOutputCondition) atomicCondition)
-                                    .getReference()
-                                    .getStateDefinitionName());
+                    stateNameToId.get(key(((StateOutputCondition) atomicCondition).getReference().getTaskDefinitionName(), ((StateOutputCondition) atomicCondition).getReference().getStateDefinitionName()));
 
-            return Edge.newBuilder()
-                    .setFrom(fromStateId)
+            return edgeFrom(fromStateId)
                     .setStateOutput(condition)
                     .setTo(toId)
                     .setName(atomicCondition.getName())
                     .build();
         }
         return null;
+    }
+
+    private static String key(String task, String state){
+        return task + "\u0000" + state;
+    }
+
+    /** Definitions from before references were checked can name a state that does not exist. */
+    private static Edge.Builder edgeFrom(String stateId){
+        return Edge.newBuilder().setFrom(stateId == null ? "" : stateId);
     }
 
     private static StateNode toStateNode(StateRun stateRun){

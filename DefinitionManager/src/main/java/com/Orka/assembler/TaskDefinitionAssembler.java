@@ -1,5 +1,7 @@
 package com.Orka.assembler;
 
+import com.Orka.authorization.AuthRoleMapper;
+
 import com.Orka.apiContract.generated.StateDefinition;
 import com.Orka.apiContract.generated.TaskDefinitionAuthRole;
 import com.Orka.apiContract.generated.TaskDefinitionAuthorization;
@@ -25,11 +27,14 @@ public class TaskDefinitionAssembler {
         List<TaskDefinitionAuthorization>taskDefinitionAuthDTOS = taskDefinitionDTO.getAuthorizationsList();
         List<com.Orka.entities.authorization.TaskDefinitionAuthorization> createdAuths = new ArrayList<>();
         for(var authDTO : taskDefinitionAuthDTOS){
+            if (authDTO.getUsername().isBlank()) {
+                throw new IllegalArgumentException("Grant username must not be blank");
+            }
             createdAuths.add(
                     com.Orka.entities.authorization.TaskDefinitionAuthorization.builder()
                             .taskDefinitionId(taskDefinitionId)
                             .username(authDTO.getUsername())
-                            .authRole(ENUM_MAPPER(authDTO.getAuthorization()))
+                            .authRole(AuthRoleMapper.toEntity(authDTO.getAuthorization()))
                             .build()
             );
         }
@@ -49,7 +54,7 @@ public class TaskDefinitionAssembler {
                 .id(taskDefinitionId)
                 .workflowDefinitionId(workflowDefinitionId)
                 .name(taskDefinitionDTO.getName())
-                .description((taskDefinitionDTO.getName()))
+                .description(taskDescription)
                 .authorizations(createdAuths)
                 .states(createdStates)
                 .build();
@@ -61,16 +66,5 @@ public class TaskDefinitionAssembler {
         task.getAuthorizations().forEach(auth -> {auth.setTaskDefinition(task);});
         task.getStates().forEach(state -> {state.setTaskDefinition(task);});
         return task;
-    }
-    private static TASK_DEFINITION_AUTH_ROLE ENUM_MAPPER(TaskDefinitionAuthRole ROLE_DTO){
-        if(ROLE_DTO.equals(TaskDefinitionAuthRole.TASK_DEFINITION_CONFIGURATOR)){
-            return TASK_DEFINITION_AUTH_ROLE.CONFIGURATOR;
-        }
-        else if(ROLE_DTO.equals(TaskDefinitionAuthRole.TASK_DEFINITION_MANAGER))
-            return TASK_DEFINITION_AUTH_ROLE.MANAGER;
-        else if(ROLE_DTO.equals(TaskDefinitionAuthRole.TASK_DEFINITION_VIEWER))
-            return TASK_DEFINITION_AUTH_ROLE.VIEWER;
-        else
-            return TASK_DEFINITION_AUTH_ROLE.CANDIDATE_ASSIGNEE;
     }
 }

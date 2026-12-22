@@ -1,0 +1,209 @@
+{
+ "name": "everything",
+ "description": "all of it",
+ "version": 3,
+ "startTaskDefinitionName": "Ask",
+ "startStateDefinitionName": "Form",
+ "authorizations": [
+  {
+   "username": "bob",
+   "authorization": "WORKFLOW_DEFINITION_VIEWER"
+  }
+ ],
+ "workflowVariables": [
+  {
+   "name": "LIMIT",
+   "variableType": "INTEGER",
+   "defaultValue": 5
+  },
+  {
+   "name": "MODE",
+   "variableType": "STRING",
+   "defaultValue": "a"
+  }
+ ],
+ "taskDefinitions": [
+  {
+   "name": "Ask",
+   "description": "a person",
+   "authorizations": [
+    {
+     "username": "bob",
+     "authorization": "TASK_DEFINITION_CANDIDATE_ASSIGNEE"
+    }
+   ],
+   "states": [
+    {
+     "name": "Form",
+     "priority": 1,
+     "internalState": "WAITING_FOR_INPUT",
+     "answerWithin": 3600,
+     "condition": {},
+     "inputDefinition": {
+      "jsonSchema": "{\"type\":\"object\"}",
+      "inputBindings": [
+       {
+        "destinationPath": "$.limit",
+        "dataReference": {
+         "workflowVariable": {
+          "variableName": "LIMIT"
+         }
+        }
+       },
+       {
+        "destinationPath": "$.x",
+        "dataReference": {
+         "constant": {
+          "value": {
+           "a": [
+            1,
+            "b"
+           ]
+          }
+         }
+        }
+       }
+      ]
+     },
+     "outputDefinition": {
+      "jsonSchema": ""
+     }
+    },
+    {
+     "name": "Done",
+     "priority": 2,
+     "internalState": "COMPLETED",
+     "condition": {
+      "conditionName": "n",
+      "expression": "(a && !b) || c",
+      "atomicConditions": [
+       {
+        "name": "a",
+        "stateInput": {
+         "destinationTaskDefinitionName": "Ask",
+         "expectedValue": true,
+         "comparisonOperator": "EQUAL",
+         "dataReference": {
+          "stateInput": {
+           "taskDefinitionName": "Ask",
+           "stateDefinitionName": "Form",
+           "jsonPath": "$.ok"
+          }
+         }
+        }
+       },
+       {
+        "name": "b",
+        "workflowVariable": {
+         "workflowVariableName": "MODE",
+         "expectedValue": "b",
+         "comparisonOperator": "NOT_EQUAL"
+        }
+       },
+       {
+        "name": "c",
+        "stateFailed": {
+         "destinationTaskDefinitionName": "Do",
+         "requiredStateDefinitionName": "Run"
+        }
+       }
+      ]
+     },
+     "inputDefinition": {
+      "jsonSchema": ""
+     },
+     "outputDefinition": {
+      "jsonSchema": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "Do",
+   "description": "a script",
+   "states": [
+    {
+     "name": "Run",
+     "internalState": "RUNNING",
+     "condition": {
+      "expression": "i",
+      "atomicConditions": [
+       {
+        "name": "i",
+        "stateIn": {
+         "destinationTaskDefinitionName": "Ask",
+         "requiredStateDefinitionName": "Done"
+        }
+       }
+      ]
+     },
+     "inputDefinition": {
+      "jsonSchema": "",
+      "inputBindings": [
+       {
+        "destinationPath": "$.y",
+        "dataReference": {
+         "stateInput": {
+          "taskDefinitionName": "Ask",
+          "stateDefinitionName": "Form",
+          "jsonPath": "$.y"
+         }
+        }
+       },
+       {
+        "destinationPath": "$.z",
+        "dataReference": {
+         "stateOutput": {
+          "taskDefinitionName": "Do",
+          "stateDefinitionName": "Run",
+          "jsonPath": "$.z"
+         }
+        }
+       }
+      ]
+     },
+     "outputDefinition": {
+      "jsonSchema": "{}"
+     },
+     "scriptDefinition": {
+      "scriptName": "s",
+      "dockerImage": "alpine:3.20",
+      "version": 2,
+      "entryCommand": "echo",
+      "timeout": 9,
+      "maxRetries": 4, "secrets": ["API_KEY", "OTHER"],
+      "environmentVariables": [
+       {
+        "name": "LIMIT",
+        "variableType": "INTEGER",
+        "defaultValue": 5
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "completedCondition": {
+  "expression": "o",
+  "atomicConditions": [
+   {
+    "name": "o",
+    "stateOutput": {
+     "destinationTaskDefinitionName": "Do",
+     "expectedValue": 3,
+     "comparisonOperator": "GREATER_THAN",
+     "dataReference": {
+      "stateOutput": {
+       "taskDefinitionName": "Do",
+       "stateDefinitionName": "Run",
+       "jsonPath": "$.n"
+      }
+     }
+    }
+   }
+  ]
+ },
+ "failedCondition": {},
+ "runningCondition": {}
+}

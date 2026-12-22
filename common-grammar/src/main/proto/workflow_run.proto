@@ -5,6 +5,8 @@ package orka.api;
 import "task_definition.proto";
 import "variable.proto";
 import "common.proto";
+import "httpResponse.proto";
+import "google/protobuf/struct.proto";
 option java_package = "com.Orka.apiContract.generated";
 option java_multiple_files = true;
 
@@ -26,8 +28,13 @@ message StartWorkflowRunRequest{
   repeated TotalAuthForOneTaskRun taskRunAuthorization =2;
   repeated WorkflowRunAuthorization workflowAuthorization=3;
   string username=4;
+  // values for variables of the workflow; the others keep their defaults
+  map<string, google.protobuf.Value> variables=5;
+  // start the newest version of the workflow that the id belongs to, whichever version that id is
+  bool newest=6;
 }
 message StartWorkflowRunResponse{
   string id=1;
   string error=2;
+  ProtoHttpResponse http_response=3;
 }

@@ -34,4 +34,14 @@ class ScriptDefinitionAssemblerTest {
         assertEquals(1, result.getEnvironmentVariables().size());
         assertSame(variable, result.getEnvironmentVariables().getFirst());
     }
+
+    @Test
+    void assemble_keepsMaxRetriesAndRejectsValuesOutOfRange() {
+        var dto = TestFixtures.minimalScriptDefinition().toBuilder().clearEnvironmentVariables();
+        assertEquals(3, ScriptDefinitionAssembler.assemble(dto.setMaxRetries(3).build(), null, null, List.of()).getMaxRetries());
+        for (int invalid : new int[]{-1, 101}) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> ScriptDefinitionAssembler.assemble(dto.setMaxRetries(invalid).build(), null, null, List.of()));
+        }
+    }
 }

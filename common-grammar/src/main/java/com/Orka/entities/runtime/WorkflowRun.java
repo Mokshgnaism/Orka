@@ -13,6 +13,8 @@ import java.util.UUID;
 
 @Getter
 @Entity
+// Several services write different columns of this row; never write back unchanged (stale) ones.
+@org.hibernate.annotations.DynamicUpdate
 @AllArgsConstructor
 @NoArgsConstructor
 @Setter
@@ -30,7 +32,17 @@ public class WorkflowRun {
 
     private Instant startedAt;
 
+    /** Username of the person who started the run. */
+    private String startedBy;
+
+    /** Started by its schedule rather than by hand. Null in older runs. */
+    private Boolean scheduled;
+
     private Instant completedAt;
+
+    /** Why the run ended, when that is not simply its completed or failed condition. */
+    @Column(columnDefinition = "text")
+    private String statusReason;
 
     /**
      * Runtime values of workflow variables.

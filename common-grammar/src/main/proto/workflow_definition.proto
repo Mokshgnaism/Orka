@@ -36,6 +36,9 @@ message CreateWorkflowDefinitionRequest {
   Condition completed_condition=12;
 
   Condition running_condition=13;
+
+  // how the builder drew it (JSON); only kept, never run
+  string drawing=14;
 }
 
 message CreateWorkflowDefinitionResponse {

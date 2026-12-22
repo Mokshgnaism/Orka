@@ -5,6 +5,7 @@ import "workflow_run.proto";
 import "ProvideInputRequest.proto";
 import "all_workflow_runs.proto";
 import "all_task_runs.proto";
+import "run_control.proto";
 
 option java_package = "com.Orka.apiContract.generated.services";
 
@@ -21,4 +22,11 @@ service RunManager{
       returns (GetSingleTaskRunResponse);
   rpc getWorkflowRunById(GetSingleWorkflowRunRequest)
       returns (GetSingleWorkflowRunResponse);
+  // ends a run before its time
+  rpc cancelWorkflowRun(RunActionRequest) returns (RunActionResponse);
+  // does the state a task halted in again, and lets a failed run go on
+  rpc retryTaskRun(RunActionRequest) returns (RunActionResponse);
+  // replaces the people a task was given to
+  rpc assignTaskRun(AssignTaskRequest) returns (RunActionResponse);
+  rpc getTaskRunLogs(RunActionRequest) returns (TaskRunLogs);
 }

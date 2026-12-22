@@ -13,20 +13,41 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 24
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "24"
           cache: maven
 
       - name: Make Maven wrapper executable
-        run: chmod +x mvnw
+        run: |
+          chmod +x mvnw
+          # It downloads Maven, which now and then fails.
+          for try in 1 2 3; do ./mvnw --version && break; sleep 15; done
 
       - name: Run tests with Maven
-        run: ./mvnw --batch-mode --no-transfer-progress -pl '!AuthorizationManager' test
+        run: ./mvnw --batch-mode --no-transfer-progress test
 
       - name: Package with Maven
-        run: ./mvnw --batch-mode --no-transfer-progress -pl '!AuthorizationManager' package -DskipTests
+        run: ./mvnw --batch-mode --no-transfer-progress package -DskipTests
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      # The runner comes with Chrome. Tests that need running services are skipped.
+      - run: npm run test:browser

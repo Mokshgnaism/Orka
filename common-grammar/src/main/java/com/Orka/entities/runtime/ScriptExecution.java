@@ -15,6 +15,8 @@ import java.util.UUID;
 @Getter
 @Setter
 @AllArgsConstructor
+// One row per attempt; the same attempt can never be started twice.
+@Table(uniqueConstraints = @UniqueConstraint(name = "uk_script_execution_attempt", columnNames = {"state_run_id", "attempt_number"}))
 public class ScriptExecution {
 
     @Id
@@ -38,7 +40,20 @@ public class ScriptExecution {
 
     private Integer exitCode;
 
+    /** Why the attempt failed, in words. Blank when it did not. */
+    @Column(columnDefinition = "text")
+    private String error;
+
+    /** {@link StateRun#getEnteredAt()} of the visit this attempt belongs to: a state entered again runs its script again. */
+    private Instant visit;
+
+    /** Refreshed while the attempt runs. When it stops, the ScriptExecutor that ran it is gone. */
+    private Instant heartbeatAt;
+
+    @Column(columnDefinition = "text")
+
     private String stdout;
+    @Column(columnDefinition = "text")
     private String stderr;
 
     public ScriptExecution() {

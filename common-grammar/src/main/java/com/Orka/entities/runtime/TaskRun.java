@@ -16,15 +16,17 @@ import java.util.List;
 @NoArgsConstructor
 @AllArgsConstructor
 @Entity
+// Several services write different columns of this row; never write back unchanged (stale) ones.
+@org.hibernate.annotations.DynamicUpdate
 public class TaskRun {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private WorkflowRun workflowRun;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private TaskDefinition taskDefinition;
 
     private String taskDefinitionName;
@@ -32,12 +34,12 @@ public class TaskRun {
     /**
      * Current active state.
      */
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateDefinition currentState;
 
     private String currentStateDefinitionName;
 
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private StateRun currentStateRun;
 
     private Integer retryCount;
@@ -54,7 +56,7 @@ public class TaskRun {
     @OneToMany(mappedBy = "taskRun",cascade = CascadeType.ALL)
     private List<StateRun> stateRuns;
 
-    @OneToMany(mappedBy = "taskRun",cascade = CascadeType.ALL)
+    @OneToMany(mappedBy = "taskRun",cascade = CascadeType.ALL, orphanRemoval = true)
     private List<TaskRunAuthorization>authorizations;
 
 }

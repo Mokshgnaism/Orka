@@ -14,7 +14,10 @@ public class ConditionAssembler {
         String conditionName = conditionDTO.getConditionName();
         List<com.Orka.apiContract.generated.AtomicCondition> atomicConditionDTOS = conditionDTO.getAtomicConditionsList();
 
-        List<AtomicCondition> atomicConditions = atomicConditionDTOS.stream().map(atomicConditionDTO -> atomicConditionAssembler.assemble(atomicConditionDTO,workflowDefinitionId)).toList();
+        List<AtomicCondition> atomicConditions = atomicConditionDTOS.stream().map(atomicConditionDTO -> atomicConditionAssembler.assemble(atomicConditionDTO,workflowDefinitionId)).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+        if (atomicConditions.contains(null)) {
+            throw new IllegalArgumentException("Condition '" + conditionName + "' has a part that says nothing to check");
+        }
         log.debug("[CREATED] Condition : {} ",conditionName);
         log.debug("[CREATED] conditionExpression : {} ",expression);
         log.debug("[CREATED] Condition : {} ",atomicConditions);

@@ -1,9 +1,15 @@
 spring:
+  application:
+    name: Automata
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
 
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
-    username: postgres
-    password: Mokshgna@123
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
 
     hikari:
       maximum-pool-size: 10
@@ -11,23 +17,34 @@ spring:
       auto-commit: false
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
 
   kafka:
+    listener:
+      concurrency: 4
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
 
     producer:
+      properties:
+        # Do not keep people waiting while Kafka is down: what was not announced is found again later.
+        max.block.ms: 4000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
 
     consumer:
+      properties:
+        # Topics may get their parts after this service has started; look for new ones often, not every 5 minutes.
+        metadata.max.age.ms: 10000
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
 
 logging:
   level:
-    com.Orka: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.orm.jdbc.bind: TRACE
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

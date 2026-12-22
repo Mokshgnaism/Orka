@@ -1,11 +1,27 @@
 spring:
+  application:
+    name: DefinitionManager
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
+  sql:
+    init:
+      mode: always # runs schema.sql
   jpa:
+    open-in-view: false
+    defer-datasource-initialization: true # after Hibernate has created the tables
     hibernate:
       ddl-auto: update
   kafka:
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
 
     producer:
+      properties:
+        # Do not keep people waiting while Kafka is down: what was not announced is found again later.
+        max.block.ms: 4000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
 
@@ -16,8 +32,8 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
-    username: postgres
-    password: Mokshgna@123
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
     driver-class-name: org.postgresql.Driver
 
     hikari:
@@ -26,10 +42,14 @@ spring:
       auto-commit: false
   grpc:
     server:
+      # Nothing in here asks who is calling, so only this computer may call. Containers set 0.0.0.0 and are not published.
+      address: ${ORKA_BIND:127.0.0.1}
       port: 9090
+orka:
+  authorization-manager: ${ORKA_AUTHORIZATION_MANAGER:} # for example localhost:6060; empty answers permission questions in this service itself
+
 logging:
   level:
-    com.Orka: DEBUG
-    org.hibernate.SQL: DEBUG
-    org.hibernate.orm.jdbc.bind: TRACE
-
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

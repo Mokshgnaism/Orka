@@ -26,8 +26,11 @@ public class StateDefinition {
 
     private Integer priority;
 
+    /** Seconds a person has to answer; null or 0 means there is no limit. After that the state counts as failed. */
+    private Integer answerWithin;
 
-    @ManyToOne(fetch = FetchType.LAZY , cascade = CascadeType.ALL)
+
+    @ManyToOne(fetch = FetchType.LAZY)
     private TaskDefinition taskDefinition;
 
     @Enumerated(EnumType.STRING)

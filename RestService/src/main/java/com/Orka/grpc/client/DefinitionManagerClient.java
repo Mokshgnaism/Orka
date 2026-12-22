@@ -18,7 +18,19 @@ public class DefinitionManagerClient {
         return stub.createWorkflowDefinition(request);
     }
 
+    public com.Orka.apiContract.generated.GetWorkflowDefinitionResponse getWorkflowDefinition(com.Orka.apiContract.generated.GetWorkflowDefinitionRequest request){
+        return stub.getWorkflowDefinition(request);
+    }
+
     public GetAllWorkflowDefinitionsResponse getAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest request){
         return stub.getAllWorkflowDefinitions(request);
+    }
+
+    public com.Orka.apiContract.generated.WorkflowDefinitionDTO updateSettings(com.Orka.apiContract.generated.UpdateWorkflowSettingsRequest request){
+        return stub.updateWorkflowSettings(request);
+    }
+
+    public com.Orka.apiContract.generated.WorkflowDefinitionDTO updateAccess(com.Orka.apiContract.generated.UpdateWorkflowAccessRequest request){
+        return stub.updateWorkflowAccess(request);
     }
 }

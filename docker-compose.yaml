@@ -1,26 +1,52 @@
-version: "3.9"
+# A complete Orka in containers: docker compose --env-file orka.env up --build -d, then http://localhost:8080
+# Only the web application and the local mailbox can be reached from outside the containers, and only from this computer.
+
+x-service: &service
+  restart: unless-stopped
+
+x-environment: &environment
+  PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
+  PG_PASSWORD: ${PG_PASSWORD:-Mokshgna@123}
+  KAFKA_ADDRESS: kafka:9092
+  ORKA_BIND: 0.0.0.0
+  # Encrypts people's secrets for scripts; without it none can be stored.
+  ORKA_URL: ${ORKA_URL:-http://localhost:${ORKA_PORT:-8080}}
+  ORKA_SECRET_KEY: ${ORKA_SECRET_KEY:-}
+  JAVA_TOOL_OPTIONS: -Xmx384m
+  # authorization:6060 together with --profile authorization answers permission questions in a service of its own.
+  ORKA_AUTHORIZATION_MANAGER: ${ORKA_COMPOSE_AUTHORIZATION_MANAGER:-}
+
+x-mail: &mail
+  MAIL_ENABLED: ${MAIL_ENABLED:-true}
+  MAIL_HOST: ${MAIL_HOST:-mailpit}
+  MAIL_PORT: ${MAIL_PORT:-1025}
+  MAIL_USERNAME: ${MAIL_USERNAME:-}
+  MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+  MAIL_FROM: ${MAIL_FROM:-no-reply@orka.local}
+  MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-false}
+  MAIL_SMTP_STARTTLS: ${MAIL_SMTP_STARTTLS:-false}
+  # Signs the sign-in cookies. Without one of your own, anybody could sign in as anybody.
+  ORKA_JWT_SECRET: ${ORKA_JWT_SECRET:?is not set. Run start.cmd once to make orka.env, then use docker compose --env-file orka.env}
 
 services:
   postgres:
-    image: postgres
+    <<: *service
+    image: postgres:17
     environment:
       POSTGRES_DB: orka
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: Mokshgna@123
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${PG_PASSWORD:-Mokshgna@123}
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d orka"]
       interval: 10s
       timeout: 5s
       retries: 5
   kafka:
+    <<: *service
     image: apache/kafka:latest
     hostname: kafka
-    ports:
-      - "9092:9092"
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
@@ -30,7 +56,6 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
-      # Add these
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
@@ -41,119 +66,101 @@ services:
       timeout: 5s
       retries: 10
 
-  dm:
-    build:
-      context: ./DefinitionManager
-      dockerfile: Dockerfile
-    depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
+  # Catches every email while no real mail server is configured. Read it at http://localhost:8025
+  mailpit:
+    <<: *service
+    image: axllent/mailpit:latest
     ports:
-      - "9090:9090"
+      - "127.0.0.1:8025:8025"
+
+  dm:
+    <<: *service
+    build: ./DefinitionManager
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
     environment:
-      PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
-      KAFKA_ADDRESS: kafka:9092
+      <<: *environment
 
   rm:
-    build:
-      context: ./RunManager
-      dockerfile: Dockerfile
+    <<: *service
+    build: ./RunManager
     depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      dm:
-        condition: service_started
-    ports:
-      - "7070:7070"
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      dm: { condition: service_started }
     environment:
-      PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
-      KAFKA_ADDRESS: kafka:9092
-      DM_ADDRESS: static://dm:9090
-      RM_ADDRESS: static://rm:7070
+      <<: *environment
 
   rest-service:
-    build:
-      context: ./RestService
-      dockerfile: Dockerfile
+    <<: *service
+    build: ./RestService
     depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      dm:
-        condition: service_started
-      rm:
-        condition: service_started
-    ports:
-      - "4536:4536"
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      dm: { condition: service_started }
+      rm: { condition: service_started }
     environment:
-      PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
-      KAFKA_ADDRESS: kafka:9092
+      <<: [*environment, *mail]
       DM_ADDRESS: static://dm:9090
       RM_ADDRESS: static://rm:7070
+      ORKA_SIGN_UP_DOMAINS: ${ORKA_SIGN_UP_DOMAINS:-}
+      ORKA_CODES_PER_HOUR: ${ORKA_CODES_PER_HOUR:-60}
 
   automata:
-    build:
-      context: ./Automata
-      dockerfile: Dockerfile
+    <<: *service
+    build: ./Automata
     depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      dm:
-        condition: service_started
-      rm:
-        condition: service_started
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      dm: { condition: service_started }
+      rm: { condition: service_started }
     environment:
-      PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
-      KAFKA_ADDRESS: kafka:9092
-      DM_ADDRESS: static://dm:9090
-      RM_ADDRESS: static://rm:7070
+      <<: *environment
 
   script-executor:
-    build:
-      context: ./ScriptExecutor
-      dockerfile: Dockerfile
+    <<: *service
+    build: ./ScriptExecutor
     depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-      dm:
-        condition: service_started
-      rm:
-        condition: service_started
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      dm: { condition: service_started }
+      rm: { condition: service_started }
     environment:
-      PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
-      KAFKA_ADDRESS: kafka:9092
-      DM_ADDRESS: static://dm:9090
-      RM_ADDRESS: static://rm:7070
+      <<: *environment
+      # Scripts run in containers beside this one, so the folder they share must have the same path in and outside.
+      JAVA_TOOL_OPTIONS: -Xmx384m -Djava.io.tmpdir=/tmp/orka
+    volumes:
+      # Whoever controls this service controls Docker on this computer.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /tmp/orka:/tmp/orka
 
   notification-manager:
-    build:
-      context: ./NotificationManager
-      dockerfile: Dockerfile
+    <<: *service
+    build: ./NotificationManager
     depends_on:
-      postgres:
-        condition: service_healthy
-      kafka:
-        condition: service_healthy
-    ports:
-      - "4646:4646"
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      dm: { condition: service_started }
     environment:
-      PG_ADDRESS: jdbc:postgresql://postgres:5432/orka
-      KAFKA_ADDRESS: kafka:9092
-      MAIL_ENABLED: ${MAIL_ENABLED:-false}
-      MAIL_HOST: ${MAIL_HOST:-localhost}
-      MAIL_PORT: ${MAIL_PORT:-1025}
-      MAIL_USERNAME: ${MAIL_USERNAME:-}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
-      MAIL_FROM: ${MAIL_FROM:-no-reply@orka.local}
+      <<: [*environment, *mail]
+
+  authorization:
+    <<: *service
+    profiles: [authorization]
+    build: ./AuthorizationManager
+    depends_on:
+      postgres: { condition: service_healthy }
+      dm: { condition: service_started }
+    environment:
+      <<: *environment
+
+  web:
+    <<: *service
+    build: ./frontend
+    depends_on: [rest-service, notification-manager]
+    ports:
+      - "127.0.0.1:${ORKA_PORT:-8080}:80"
 
 volumes:
   postgres_data:

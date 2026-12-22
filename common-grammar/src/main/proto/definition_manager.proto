@@ -7,8 +7,12 @@ import "all_workflow_definitions.proto";
 
 option java_package = "com.Orka.apiContract.generated.services";
 service DefinitionManager{
+  rpc UpdateWorkflowAccess(UpdateWorkflowAccessRequest) returns (WorkflowDefinitionDTO);
+  rpc UpdateWorkflowSettings(UpdateWorkflowSettingsRequest) returns (WorkflowDefinitionDTO);
   rpc CreateWorkflowDefinition(CreateWorkflowDefinitionRequest)
         returns (CreateWorkflowDefinitionResponse);
   rpc GetAllWorkflowDefinitions(GetAllWorkflowDefinitionsRequest)
       returns (GetAllWorkflowDefinitionsResponse);
+  rpc GetWorkflowDefinition(GetWorkflowDefinitionRequest)
+      returns (GetWorkflowDefinitionResponse);
 }

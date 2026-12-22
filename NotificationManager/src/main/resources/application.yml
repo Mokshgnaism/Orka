@@ -1,11 +1,18 @@
 server:
+  address: ${ORKA_BIND:127.0.0.1} # only this computer; the web app passes requests on
   port: 4646
 
 spring:
+  application:
+    name: NotificationManager
+  task:
+    scheduling:
+      pool:
+        size: 4 # so that one slow job does not hold up the others, such as the heartbeat
   datasource:
     url: ${PG_ADDRESS:jdbc:postgresql://localhost:5432/orka}
-    username: postgres
-    password: Mokshgna@123
+    username: ${PG_USER:postgres}
+    password: ${PG_PASSWORD:Mokshgna@123}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: 10
@@ -13,12 +20,18 @@ spring:
       auto-commit: false
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: update
 
   kafka:
+    listener:
+      concurrency: 4
     bootstrap-servers: ${KAFKA_ADDRESS:localhost:9092}
     consumer:
+      properties:
+        # Topics may get their parts after this service has started; look for new ones often, not every 5 minutes.
+        metadata.max.age.ms: 10000
       group-id: notification-manager
       auto-offset-reset: earliest
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
@@ -35,17 +48,24 @@ spring:
           auth: ${MAIL_SMTP_AUTH:false}
           starttls:
             enable: ${MAIL_SMTP_STARTTLS:false}
+          connectiontimeout: 5000
+          timeout: 10000
+          writetimeout: 10000
 
 notification:
   websocket:
-    allowed-origin-patterns: ${NOTIFICATION_ALLOWED_ORIGINS:http://localhost:8080,http://localhost:4536,http://localhost:4646}
+    allowed-origin-patterns: ${NOTIFICATION_ALLOWED_ORIGINS:${ORKA_URL:http://localhost:8080},http://localhost:8080,http://localhost:4536,http://localhost:4646}
   mail:
     enabled: ${MAIL_ENABLED:false}
     from: ${MAIL_FROM:no-reply@orka.local}
-  forgot-password:
-    subject: ${FORGOT_PASSWORD_SUBJECT:Reset your Orka password}
-    reset-url-template: ${FORGOT_PASSWORD_RESET_URL:http://localhost:8080/reset-password?email={email}}
+  remind-after: ${ORKA_REMIND_AFTER:24h} # reminders about tasks that still wait, at most 3; 0 for none
+  orka-url: ${ORKA_URL:http://localhost:8080} # links in emails
+
+orka:
+  authorization-manager: ${ORKA_AUTHORIZATION_MANAGER:} # for example localhost:6060; empty answers permission questions in this service itself
 
 logging:
   level:
-    com.Orka: DEBUG
+    com.Orka: ${ORKA_LOG:INFO} # DEBUG for more
+    # DEBUG prints every statement. Values are never printed: they hold people's answers.
+    org.hibernate.SQL: ${ORKA_SQL_LOG:WARN}

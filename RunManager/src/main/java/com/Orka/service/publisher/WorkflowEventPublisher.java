@@ -31,8 +31,7 @@ public class WorkflowEventPublisher {
             log.info("Workflow run published successfully for {}", workflowRunId);
             return true;
         }catch(Exception e){
-            e.printStackTrace();
-            log.error("Error publishing workflow run id {} at line number 33 ", workflowRunId, e);
+            log.error("Error publishing workflow run id {}", workflowRunId, e);
             return false;
         }
     }

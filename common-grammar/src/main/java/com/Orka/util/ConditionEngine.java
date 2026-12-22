@@ -23,6 +23,30 @@ public final class ConditionEngine {
         return evaulatePostfix(postfix,results);
 
     }
+    /** @return what is wrong with the expression, or null when it can be evaluated */
+    public static String problem(Condition condition){
+        if(condition.getAtomicConditions().isEmpty()){
+            return null; // never true, whatever the expression says
+        }
+        Map<String,Boolean> anything = new HashMap<>();
+        for(AtomicCondition atomicCondition : condition.getAtomicConditions()){
+            if(anything.put(atomicCondition.getName(), false) != null){
+                return "two conditions are named '" + atomicCondition.getName() + "'";
+            }
+        }
+        try {
+            List<String> postfix = toPostfix(tokenize(condition.getExpression()));
+            evaulatePostfix(postfix, anything);
+            long operands = postfix.stream().filter(token -> precedence(token) == 0).count();
+            long joins = postfix.stream().filter(token -> token.equals("&&") || token.equals("||")).count();
+            return operands == joins + 1 ? null : "the expression '" + condition.getExpression() + "' is incomplete";
+        } catch (java.util.EmptyStackException e) {
+            return "the expression '" + condition.getExpression() + "' is incomplete";
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
     private static Map<String,Boolean> evaulateAtomicConditions(
             List<AtomicCondition>atomicConditions,
             EvaluationContext context,
@@ -36,7 +60,9 @@ public final class ConditionEngine {
         return results;
     }
     private static List<String>tokenize(String expression){
-        return Arrays.stream(expression.split("\\s+")).toList();
+        // Spaces around operators and brackets are optional: "(A&&B)||C" is the same as "( A && B ) || C".
+        String spaced = expression.replaceAll("&&|\\|\\||[!()]", " $0 ").trim();
+        return Arrays.stream(spaced.split("\\s+")).toList();
     }
     private static int precedence(String token){
         return switch (token) {
@@ -64,6 +90,10 @@ public final class ConditionEngine {
                 }
                 operators.pop();
             }
+            else if(token.equals("!")){
+                // Comes before its operand, so nothing already waiting can be applied yet.
+                operators.push(token);
+            }
             else if(precedence(token) != 0){
                 while(!operators.empty() && !operators.peek().equals("(") && precedence(operators.peek()) >= precedence(token)){
                     output.add(operators.pop());
@@ -85,7 +115,7 @@ public final class ConditionEngine {
             if(precedence(token) == 0){
                 Boolean b = results.get(token);
                 if(b == null){
-                    throw new IllegalArgumentException("Invalid postfix expression");
+                    throw new IllegalArgumentException("Unknown condition '" + token + "' in expression");
                 }
                 stack.push(b);
             }

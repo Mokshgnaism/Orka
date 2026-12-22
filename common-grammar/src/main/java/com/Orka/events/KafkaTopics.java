@@ -14,5 +14,8 @@ public final class KafkaTopics {
 
     public static final String WORKFLOW_DEFINITION_CREATED = "workflow-definition-created";
 
+    /** A run completed, failed or was stopped because nothing could happen any more. */
+    public static final String WORKFLOW_FINISHED = "workflow-finished";
+
     private KafkaTopics() {}
 }

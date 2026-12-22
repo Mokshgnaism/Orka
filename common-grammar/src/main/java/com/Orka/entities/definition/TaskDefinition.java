@@ -25,12 +25,13 @@ public class TaskDefinition {
     private UUID workflowDefinitionId;
 
 //    we are setting all as cascade type = all since we were using some dumb things in code which is too costly to be refactored
-    @ManyToOne(fetch = FetchType.LAZY,cascade = CascadeType.ALL)
+    @ManyToOne(fetch = FetchType.LAZY)
     private WorkflowDefinition workflowDefinition;
 
 
     private String name;
 
+    @Column(columnDefinition = "text")
     private String description;
 
     @OneToMany(

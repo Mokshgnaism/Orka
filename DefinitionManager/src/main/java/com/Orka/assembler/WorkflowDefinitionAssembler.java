@@ -1,5 +1,7 @@
 package com.Orka.assembler;
 
+import com.Orka.authorization.AuthRoleMapper;
+
 import com.Orka.apiContract.generated.*;
 import com.Orka.assembler.StateAssemblerUtil.ConditionAssembler;
 import com.Orka.assembler.utilResolver.WorkflowReferenceResolver;
@@ -18,7 +20,11 @@ public class WorkflowDefinitionAssembler {
     public static WorkflowDefinition  assembleWorkflowDefinition(CreateWorkflowDefinitionRequest request) throws IllegalArgumentException {
         String workflowDefinitionName = request.getName();
         String workflowDefinitionDescription = request.getDescription();
-        String creatorName = request.getCreatorName();
+        // The creator is the authenticated caller (set by RestService), never a client-supplied field.
+        String creatorName = request.getUsername();
+        if (creatorName == null || creatorName.isBlank()) {
+            throw new IllegalArgumentException("Creator username is required");
+        }
         Integer version = request.getVersion();
 
         String startTaskDefinitionName = request.getStartTaskDefinitionName();
@@ -41,11 +47,14 @@ public class WorkflowDefinitionAssembler {
 
         List<WorkflowDefinitionAuthorization> authorizations = new ArrayList<>();
         for(var authDTO :  workflowDefinitionAuthorizationDTOS){
+            if (authDTO.getUsername().isBlank()) {
+                throw new IllegalArgumentException("Grant username must not be blank");
+            }
             authorizations.add(
                     WorkflowDefinitionAuthorization.builder()
                             .workflowDefinitionId(workflowDefinitionId)
                             .username(authDTO.getUsername())
-                            .authRole(WORKFLOW_AUTH_ENUM_MAPPER(authDTO.getAuthorization()))
+                            .authRole(AuthRoleMapper.toEntity(authDTO.getAuthorization()))
                             .build()
             );
         }
@@ -62,16 +71,17 @@ public class WorkflowDefinitionAssembler {
 
         List<com.Orka.entities.definition.StateDefinition> stateDefinitionsList =
                 createdTaskDefinitions.stream()
+                        .filter(taskDefinition -> startTaskDefinitionName.equals(taskDefinition.getName()))
                         .flatMap(taskDefinition -> taskDefinition.getStates().stream())
                         .filter(stateDefinition -> startStateDefinitionName.equals(stateDefinition.getName()))
                         .toList();
 
 
         if(startTaskDefinitionIds.isEmpty()){
-            throw new IllegalArgumentException("Task definition id is empty");
+            throw new IllegalArgumentException("The start task '" + startTaskDefinitionName + "' does not exist");
         }
         if(stateDefinitionsList.isEmpty()){
-            throw new IllegalArgumentException("State definition id is empty");
+            throw new IllegalArgumentException("The start state '" + startStateDefinitionName + "' does not exist in task '" + startTaskDefinitionName + "'");
         }
         log.info("[CREATED] start State Name {}",stateDefinitionsList.getFirst().getName());
 
@@ -82,7 +92,7 @@ public class WorkflowDefinitionAssembler {
 
         Set<String>stateNames =  createdVariableDefinitions.stream().map(com.Orka.internal.VariableDefinition::getName).collect(Collectors.toSet());
         if(stateNames.size() != createdVariableDefinitions.size()){
-            throw new IllegalArgumentException("Duplicated state Names");
+            throw new IllegalArgumentException("Duplicated variable names");
         }
 
         createdTaskDefinitions.stream().map(td -> {log.debug("[CREATED] task : \n" +
@@ -147,16 +157,7 @@ public class WorkflowDefinitionAssembler {
 
 //        resolve the ids which were not filled by us in the dfs (state input reference and state output reference only contained ids until this point)
         WorkflowReferenceResolver.resolve(workflowDefinition);
+        com.Orka.assembler.utilResolver.DefinitionValidator.validate(workflowDefinition);
         return workflowDefinition;
-    }
-    private static WORKFLOW_DEFINITION_AUTH_ROLE WORKFLOW_AUTH_ENUM_MAPPER(WorkflowDefinitionAuthRole DTO_ROLE) {
-        if(DTO_ROLE.equals(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_CONFIGURATOR))
-            return WORKFLOW_DEFINITION_AUTH_ROLE.CONFIGURATOR;
-        else if(DTO_ROLE.equals(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_MANAGER))
-            return WORKFLOW_DEFINITION_AUTH_ROLE.MANAGER;
-        else if(DTO_ROLE.equals(WorkflowDefinitionAuthRole.WORKFLOW_DEFINITION_VIEWER))
-            return WORKFLOW_DEFINITION_AUTH_ROLE.VIEWER;
-        else
-            return null;
     }
 }

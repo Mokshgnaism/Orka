@@ -20,10 +20,6 @@ public class JsonUtility {
         if(root == null || jsonPath == null){
             return null;
         }
-        System.out.println("===== JSON ROOT =====");
-        System.out.println(root);
-        System.out.println(root == null ? "null" : root.getClass());
-        System.out.println("=====================");
 
         if(!jsonPath.startsWith("$.")) {
             throw new IllegalArgumentException(jsonPath + " is not a valid json path(doesnt start with '.')");
@@ -31,15 +27,12 @@ public class JsonUtility {
         String[] parts = jsonPath.substring(2).split("\\.");
         JsonNode current = root;
         for(String part : parts){
-            System.out.println("Current = " + current);
-            System.out.println("Looking for = " + part);
 
             if(current == null){
-                throw new IllegalArgumentException(jsonPath + " is not a valid json path(wrong fields or more depth)");
+                return null; // the value is not there (yet)
             }
             current = current.get(part);
 
-            System.out.println("Next = " + current);
         }
         return current;
     }
@@ -55,7 +48,15 @@ public class JsonUtility {
             throw new IllegalArgumentException(
                     "Root must be an ObjectNode");
         }
-        log.info("json Path being sent by frontend {}",jsonPath);
+
+        if (jsonPath.equals("$")) {
+            // The whole document: its fields are set together, anything else stays.
+            if (!(value instanceof ObjectNode fields)) {
+                throw new IllegalArgumentException("The value for '$' must be an object");
+            }
+            root.setAll(fields);
+            return root;
+        }
 
         if (!jsonPath.startsWith("$."))
             throw new IllegalArgumentException(
@@ -64,6 +65,9 @@ public class JsonUtility {
         String[] parts =
                 jsonPath.substring(2).split("\\.");
 
+        if (parts.length == 0 || java.util.Arrays.stream(parts).anyMatch(String::isBlank) || jsonPath.endsWith(".")) {
+            throw new IllegalArgumentException("a path names the fields one after the other, as in $.address.city");
+        }
         ObjectNode current = root;
 
         for (int i = 0; i < parts.length - 1; i++) {
@@ -92,6 +96,17 @@ public class JsonUtility {
     }
 
 
+    private static java.math.BigDecimal number(JsonNode value) {
+        if (value == null || !value.isNumber() && !value.isTextual()) {
+            return null;
+        }
+        try {
+            return new java.math.BigDecimal(value.asText().trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
     public static boolean compare(
             JsonNode actual,
             JsonNode expected,
@@ -114,26 +129,24 @@ public class JsonUtility {
                 return actual.equals(expected);
 
             case NOT_EQUAL:
-                return !actual.equals(expected);
+                return !compare(actual, expected, ComparisonOperator.EQUAL);
 
-            case GREATER_THAN:
-                return actual.asDouble() >
-                        expected.asDouble();
-
-            case GREATER_THAN_EQUAL:
-                return actual.asDouble() >=
-                        expected.asDouble();
-
-            case LESS_THAN:
-                return actual.asDouble() <
-                        expected.asDouble();
-
-            case LESS_THAN_EQUAL:
-                return actual.asDouble() <=
-                        expected.asDouble();
+            case GREATER_THAN: case GREATER_THAN_EQUAL: case LESS_THAN: case LESS_THAN_EQUAL:
+                java.math.BigDecimal left = number(actual), right = number(expected);
+                // Text that is no number has no size; reading it as 0 would make "abc" less than 5.
+                if (left == null || right == null) {
+                    return false;
+                }
+                int order = left.compareTo(right);
+                return switch (operator) {
+                    case GREATER_THAN -> order > 0;
+                    case GREATER_THAN_EQUAL -> order >= 0;
+                    case LESS_THAN -> order < 0;
+                    default -> order <= 0;
+                };
 
             case EXISTS:
-                return !actual.isMissingNode();
+                return !actual.isMissingNode() && !actual.isNull();
 
             default:
                 throw new IllegalArgumentException(

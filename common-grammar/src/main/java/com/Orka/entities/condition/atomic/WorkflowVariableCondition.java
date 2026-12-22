@@ -49,10 +49,12 @@ public class WorkflowVariableCondition
             Repository repo
     ) {
 
-        WorkflowRun workflowRun = context.getWorkflowRun();
-        List<Variable> variables = workflowRun.getVariables();
-        variables = variables.stream().filter(var -> variableName.equals(var.getName())).toList();
-        return JsonUtility.compare(variables.getFirst().getValue(),this.expectedValue,this.operator);
+        if (context.getWorkflowRun().getVariables() == null) {
+            return false;
+        }
+        return context.getWorkflowRun().getVariables().stream()
+                .filter(variable -> variable.getName().equals(variableName))
+                .anyMatch(variable -> JsonUtility.compare(variable.getValue(), expectedValue, operator));
     }
 
 }

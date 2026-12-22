@@ -7,3 +7,7 @@ option java_package = "com.Orka.apiContract.generated";
 message WorkflowRunCreatedEvent{
   string workflow_run_id=1;
 }
+
+message WorkflowRunFinishedEvent{
+  string workflow_run_id=1;
+}

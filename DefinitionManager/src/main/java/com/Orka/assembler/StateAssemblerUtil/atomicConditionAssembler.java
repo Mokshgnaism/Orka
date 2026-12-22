@@ -2,6 +2,7 @@ package com.Orka.assembler.StateAssemblerUtil;
 
 import com.Orka.entities.condition.AtomicCondition;
 import com.Orka.ENUM.typeEnums.ComparisonOperator;
+import com.Orka.entities.condition.atomic.StateFailedCondition;
 import com.Orka.entities.condition.atomic.StateInCondition;
 import com.Orka.entities.condition.atomic.StateInputCondition;
 import com.Orka.entities.condition.atomic.StateOutputCondition;
@@ -35,6 +36,14 @@ public class atomicConditionAssembler {
                     .workflowDefinitionId(workflowDefinitionId)
                     .taskDefinitionName(atomicConditionDTO.getStateIn().getDestinationTaskDefinitionName())
                     .stateDefinitionName(atomicConditionDTO.getStateIn().getRequiredStateDefinitionName())
+                    .build();
+        }
+        else if(atomicConditionDTO.hasStateFailed()) {
+            return StateFailedCondition.builder()
+                    .name(atomicConditionDTO.getName())
+                    .workflowDefinitionId(workflowDefinitionId)
+                    .taskDefinitionName(atomicConditionDTO.getStateFailed().getDestinationTaskDefinitionName())
+                    .stateDefinitionName(atomicConditionDTO.getStateFailed().getRequiredStateDefinitionName())
                     .build();
         }
         else if(atomicConditionDTO.hasStateInput()){

@@ -1,5 +1,6 @@
 package com.Orka.notification.kafka;
 
+import com.Orka.apiContract.generated.WorkflowRunFinishedEvent;
 import com.Orka.apiContract.generated.ProvideInputRequest;
 import com.Orka.apiContract.generated.ScriptExecutionResult;
 import com.Orka.apiContract.generated.StateRunStartedEvent;
@@ -13,6 +14,7 @@ import com.Orka.events.KafkaTopics;
 import com.Orka.notification.model.NotificationScope;
 import com.Orka.notification.model.NotificationSeverity;
 import com.Orka.notification.service.NotificationDispatchService;
+import com.Orka.notification.service.PersonalNotifications;
 import com.Orka.repository.StateRunRepository;
 import com.Orka.repository.TaskRunRepository;
 import com.Orka.repository.WorkflowDefinitionRepository;
@@ -37,6 +39,7 @@ public class NotificationKafkaListener {
     private final StateRunRepository stateRunRepository;
     private final WorkflowDefinitionRepository workflowDefinitionRepository;
     private final ObjectMapper objectMapper;
+    private final PersonalNotifications personalNotifications;
 
     public NotificationKafkaListener(
             NotificationDispatchService dispatchService,
@@ -44,13 +47,15 @@ public class NotificationKafkaListener {
             TaskRunRepository taskRunRepository,
             StateRunRepository stateRunRepository,
             WorkflowDefinitionRepository workflowDefinitionRepository,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            PersonalNotifications personalNotifications) {
         this.dispatchService = dispatchService;
         this.workflowRunRepository = workflowRunRepository;
         this.taskRunRepository = taskRunRepository;
         this.stateRunRepository = stateRunRepository;
         this.workflowDefinitionRepository = workflowDefinitionRepository;
         this.objectMapper = objectMapper;
+        this.personalNotifications = personalNotifications;
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +134,7 @@ public class NotificationKafkaListener {
                     NotificationSeverity.INFO,
                     stateRunPayload(stateRunId, stateRun)
             );
+            personalNotifications.taskWaiting(stateRunId);
         } catch (InvalidProtocolBufferException | IllegalArgumentException exception) {
             log.warn("Unable to parse state activated event", exception);
         }
@@ -181,8 +187,27 @@ public class NotificationKafkaListener {
                     NotificationSeverity.INFO,
                     taskInputPayload(taskRunId, taskRun, request)
             );
+            personalNotifications.taskAnswered(taskRunId);
         } catch (InvalidProtocolBufferException | IllegalArgumentException exception) {
             log.warn("Unable to parse task input provided event", exception);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    @KafkaListener(
+            topics = KafkaTopics.WORKFLOW_FINISHED,
+            groupId = KafkaTopics.WORKFLOW_FINISHED + "-notification-manager-group"
+    )
+    public void listenWorkflowFinished(byte[] event) {
+        try {
+            UUID workflowRunId = UUID.fromString(WorkflowRunFinishedEvent.parseFrom(event).getWorkflowRunId());
+            personalNotifications.runFinished(workflowRunId);
+            WorkflowRun workflowRun = workflowRunRepository.findById(workflowRunId).orElse(null);
+            // So that open pages show it at once.
+            dispatchService.dispatchSystemNotification("kafka.workflow-finished", NotificationScope.WORKFLOW_RUN, workflowRunId,
+                    "Workflow run ended", "The workflow run has ended", NotificationSeverity.INFO, workflowRunPayload(workflowRunId, workflowRun));
+        } catch (InvalidProtocolBufferException | IllegalArgumentException exception) {
+            log.warn("Unable to parse workflow finished event", exception);
         }
     }
 
